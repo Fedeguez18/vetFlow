@@ -7,7 +7,7 @@
 
 <div>
     @if ($open && ($product = $this->product))
-        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-4 sm:py-16" x-on:keydown.escape.window="$wire.close()" x-on:click.self="$wire.close()">
+        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-4 sm:py-16" x-on:keydown.escape.window="$wire.close()" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.close()">
             <form wire:submit="save" class="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl">
                 <div class="flex items-start justify-between gap-4">
                     <div>

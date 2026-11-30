@@ -416,7 +416,7 @@
 
     {{-- Cerrar caja: the user declares the counted cash without seeing the expected amount. --}}
     @if ($showCloseModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" wire:click.self="closeCloseModal">
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeCloseModal()">
             <form wire:submit="closeCashRegister" role="dialog" aria-modal="true" aria-labelledby="close-register-title" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl">
                 <div>
                     <h2 id="close-register-title" class="text-lg font-semibold text-slate-900">Cerrar caja</h2>

@@ -390,7 +390,7 @@
     {{-- Payment success modal --}}
     @if ($paymentSuccess)
         @php($receiptUrl = route('erp.payments.receipt-pdf', $paymentSuccess['id']))
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" wire:click.self="closePaymentSuccess">
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closePaymentSuccess()">
             <div role="dialog" aria-modal="true" aria-labelledby="payment-success-title" class="w-full max-w-md space-y-5 rounded-2xl bg-white p-6 text-center shadow-xl">
                 <div class="mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-100">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor" class="size-9 text-emerald-600">
@@ -455,7 +455,7 @@
 
     {{-- Payment modal --}}
     @if ($showPaymentModal && $producer)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" wire:click.self="closePaymentModal">
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closePaymentModal()">
             <form wire:submit="registerPayment" class="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
                 <div>
                     <h2 class="text-lg font-semibold text-slate-900">Registrar pago / entrega a cuenta</h2>
@@ -551,7 +551,7 @@
 
     {{-- Credit note modal --}}
     @if ($showCreditNoteModal && $producer)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" wire:click.self="closeModals">
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeModals()">
             <form wire:submit="registerCreditNote" class="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
                 <div>
                     <h2 class="text-lg font-semibold text-slate-900">Emitir nota de crédito</h2>
@@ -612,7 +612,7 @@
 
     {{-- Create / edit account modal --}}
     @if ($showProducerModal)
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" wire:click.self="closeModals">
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeModals()">
             <form wire:submit="saveProducer" class="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl">
                 <div>
                     @if ($form->isEditing())

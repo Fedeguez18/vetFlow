@@ -6,7 +6,7 @@
 
 <div>
     @if ($open)
-        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-4 sm:py-10" x-on:keydown.escape.window="$wire.close()" x-on:click.self="$wire.close()">
+        <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/60 p-4 sm:py-10" x-on:keydown.escape.window="$wire.close()" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.close()">
             <div @class(['w-full space-y-5 rounded-2xl bg-white p-6 shadow-xl', 'max-w-lg' => $rows === [], 'max-w-7xl' => $rows !== []])>
                 <div class="flex items-start justify-between gap-4">
                     <div>
