@@ -59,7 +59,7 @@
                                     <tr>
                                         <td class="muted" style="border: 0; height: auto; padding: 1px 4px 1px 0; width: 9%; font-size: 7.5px; white-space: nowrap; vertical-align: top;">{{ $item->formattedQuantity() }} ×</td>
                                         <td class="muted" style="border: 0; height: auto; padding: 1px 4px 1px 0; font-size: 7.5px; vertical-align: top;">
-                                            {{ $item->product?->name ?? 'Producto eliminado' }}
+                                            {{ $item->name() }}
                                             <span style="white-space: nowrap;">({{ $money($item->unit_price) }} c/u)</span>
                                         </td>
                                         <td class="num muted" style="border: 0; height: auto; padding: 1px 0; width: 28%; font-size: 7.5px; vertical-align: top;">{{ $money($item->subtotal) }}</td>

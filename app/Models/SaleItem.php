@@ -10,11 +10,36 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['sale_id', 'product_id', 'quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
+#[Fillable(['sale_id', 'product_id', 'description', 'quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
 class SaleItem extends Model
 {
     /** @use HasFactory<SaleItemFactory> */
     use HasFactory;
+
+    /**
+     * Name of the lines that charge the veterinarian's work instead of a product.
+     */
+    public const FEE_NAME = 'Honorarios';
+
+    /**
+     * A honorarios line: no product, no stock, the work described at the mostrador.
+     */
+    public function isFee(): bool
+    {
+        return $this->product_id === null;
+    }
+
+    /**
+     * What the line printed on tickets, remitos and the audit: the work described ("Vacunación…") or the product name.
+     */
+    public function name(): string
+    {
+        if ($this->isFee()) {
+            return $this->description ?: self::FEE_NAME;
+        }
+
+        return $this->product?->name ?? 'Producto eliminado';
+    }
 
     /**
      * Get the attributes that should be cast.

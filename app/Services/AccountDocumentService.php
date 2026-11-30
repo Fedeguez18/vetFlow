@@ -148,10 +148,10 @@ class AccountDocumentService
             $quantity = $item->sold_by_weight ? $item->quantity / Quantity::GRAMS_PER_KG : (int) $item->quantity;
 
             return [
-                'code' => (string) ($item->product?->sku ?? $item->product_id),
+                'code' => $item->isFee() ? 'HON' : (string) ($item->product?->sku ?? $item->product_id),
                 'date' => $sale->created_at->format('d/m/Y'),
                 'voucher' => $sale->voucher_number,
-                'detail' => $item->product?->name ?? 'Producto eliminado',
+                'detail' => $item->name(),
                 'quantity' => $quantity,
                 'unit' => $item->sold_by_weight ? 'kg' : '',
                 'vat' => $vat,

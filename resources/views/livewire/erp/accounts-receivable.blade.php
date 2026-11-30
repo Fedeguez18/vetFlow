@@ -255,7 +255,7 @@
                                         @foreach ($sale->saleItems as $saleItem)
                                             <li wire:key="sale-item-{{ $saleItem->id }}">
                                                 <span class="tabular-nums text-slate-500">{{ $saleItem->formattedQuantity() }}×</span>
-                                                {{ $saleItem->product?->name ?? 'Producto eliminado' }}
+                                                {{ $saleItem->name() }}
                                             </li>
                                         @endforeach
                                     </ul>

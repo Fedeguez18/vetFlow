@@ -16,7 +16,7 @@
     <div class="row"><span>Cobro</span><span>{{ $paymentLabel }}</span></div>
     <hr>
     @foreach ($sale->saleItems as $item)
-        <div>{{ $item->product?->name }}</div>
+        <div>{{ $item->name() }}</div>
         <div class="row muted"><span>{{ $item->formattedQuantity() }} x {{ $item->formattedUnitPrice() }}</span><span>{{ Pricing::money($item->subtotal) }}</span></div>
     @endforeach
     <hr>

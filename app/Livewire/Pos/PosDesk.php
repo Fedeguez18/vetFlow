@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Producer;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Services\CashSessionService;
 use App\Services\CheckoutService;
 use App\Services\PosTerminalService;
@@ -52,6 +53,19 @@ class PosDesk extends Component
      * @var array<int, array{product_id: int, name: string, barcode: ?string, price: string, stock: int, quantity: int, by_weight?: bool}>
      */
     public array $cart = [];
+
+    /**
+     * Honorarios lines of the ticket: the work described at the mostrador and its price, without stock.
+     *
+     * @var list<array{description: string, price: string}>
+     */
+    public array $fees = [];
+
+    public bool $showFeeModal = false;
+
+    public string $feeDescription = '';
+
+    public string $feePrice = '';
 
     public ?int $producerId = null;
 
@@ -179,6 +193,13 @@ class PosDesk extends Component
             ->where(fn ($query) => $query->where('barcode', $code)->orWhere('sku', strtoupper($code)))
             ->first();
 
+        if (! $product && mb_strlen($code) >= 4 && str_starts_with(mb_strtolower(SaleItem::FEE_NAME), mb_strtolower($code))) {
+            $this->search = '';
+            $this->openFeeModal();
+
+            return;
+        }
+
         if (! $product) {
             $matches = $this->searchQuery($code)->with('category')->limit(2)->get();
 
@@ -245,6 +266,54 @@ class PosDesk extends Component
         $this->creditLimitWarning = null;
     }
 
+    public function openFeeModal(): void
+    {
+        $this->reset('feeDescription', 'feePrice');
+        $this->resetValidation();
+        $this->showFeeModal = true;
+    }
+
+    public function closeFeeModal(): void
+    {
+        $this->showFeeModal = false;
+        $this->dispatch('focus-scan');
+    }
+
+    /**
+     * Add a honorarios line with the work described ("Vacunación aftosa 30 cabezas") and its price.
+     */
+    public function addFee(): void
+    {
+        $this->feeDescription = trim($this->feeDescription);
+        $price = Pricing::parse($this->feePrice);
+
+        $this->validate([
+            'feeDescription' => ['required', 'string', 'max:255'],
+        ], [
+            'feeDescription.required' => 'Describí el trabajo (por ejemplo: «Vacunación aftosa 30 cabezas»).',
+            'feeDescription.max' => 'La descripción no puede superar los 255 caracteres.',
+        ]);
+
+        if ($price === null || $price <= 0) {
+            $this->addError('feePrice', 'Ingresá un importe mayor a cero.');
+
+            return;
+        }
+
+        $this->fees[] = ['description' => $this->feeDescription, 'price' => (string) round($price, 2)];
+        $this->showFeeModal = false;
+        $this->creditLimitWarning = null;
+        $this->notify(SaleItem::FEE_NAME.' añadidos al ticket.', 'success');
+        $this->dispatch('focus-scan');
+    }
+
+    public function removeFee(int $index): void
+    {
+        unset($this->fees[$index]);
+        $this->fees = array_values($this->fees);
+        $this->creditLimitWarning = null;
+    }
+
     public function selectProducer(?int $producerId): void
     {
         $this->producerId = $producerId;
@@ -275,7 +344,7 @@ class PosDesk extends Component
 
     public function clearCart(): void
     {
-        $this->reset('cart', 'producerId', 'paymentMethod', 'received', 'search', 'alert', 'creditLimitWarning', 'showCashModal');
+        $this->reset('cart', 'fees', 'producerId', 'paymentMethod', 'received', 'search', 'alert', 'creditLimitWarning', 'showCashModal');
         $this->dispatch('focus-scan');
     }
 
@@ -293,7 +362,7 @@ class PosDesk extends Component
             return;
         }
 
-        if ($this->cart === []) {
+        if ($this->cart === [] && $this->fees === []) {
             $this->notify('El ticket está vacío.');
 
             return;
@@ -345,6 +414,7 @@ class PosDesk extends Component
                 'user_id' => $cashSession->user_id,
                 'cash_session_id' => $cashSession->id,
                 'allow_over_limit' => $overLimit && $this->creditLimitWarning !== null,
+                'fees' => array_map(fn (array $fee) => ['description' => $fee['description'], 'amount' => (float) $fee['price']], $this->fees),
             ]);
         } catch (CreditLimitException $e) {
             $this->creditLimitWarning = $e->getMessage();
@@ -359,7 +429,7 @@ class PosDesk extends Component
 
         $this->lastSaleId = $sale->id;
         $this->lastPaymentMethod = $this->paymentMethod;
-        $this->reset('cart', 'producerId', 'paymentMethod', 'received', 'search', 'creditLimitWarning', 'showCashModal');
+        $this->reset('cart', 'fees', 'producerId', 'paymentMethod', 'received', 'search', 'creditLimitWarning', 'showCashModal');
         unset($this->lastSale, $this->producers, $this->catalog, $this->nextVoucher);
 
         $this->notify("Venta {$sale->voucher_number} registrada.".($change ? ' Cambio: '.Pricing::money($change).'.' : ''), 'success');
@@ -440,7 +510,7 @@ class PosDesk extends Component
         return round(array_sum(array_map(
             fn (array $line) => Quantity::lineTotal((float) $line['price'], $line['quantity'], $line['by_weight'] ?? false),
             $this->cart,
-        )), 2);
+        )) + array_sum(array_map(fn (array $fee) => (float) $fee['price'], $this->fees)), 2);
     }
 
     /**

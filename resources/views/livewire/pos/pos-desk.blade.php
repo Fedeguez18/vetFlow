@@ -14,6 +14,9 @@
     $total = $this->total;
     $receivedInvalid = $paymentMethod === 'efectivo' && trim($received) !== ''
         && ($this->receivedAmount === null || $this->receivedAmount < $total);
+    $empty = $cart === [] && $fees === [];
+    $feeName = \App\Models\SaleItem::FEE_NAME;
+    $showFeeTile = ! $categoryId && (trim($search) === '' || str_contains(mb_strtolower($feeName), mb_strtolower(trim($search))));
 @endphp
 
 <div
@@ -66,7 +69,7 @@
     x-on:scan-restore.window="if (! q) { q = $event.detail.code; $nextTick(() => $refs.scan.select()) }"
     x-on:print-ticket.window="printVoucher = $event.detail.voucher ?? ''; askPrint = true; $nextTick(() => $refs.printYes.focus())"
     x-on:keydown.f2.window.prevent="askPrint || ($refs.scan.focus(), $refs.scan.select())"
-    x-on:keydown.f9.window.prevent="askPrint || $refs.confirm.disabled || $refs.confirm.click()"
+    x-on:keydown.f9.window.prevent="askPrint || $wire.showFeeModal || $refs.confirm.disabled || $refs.confirm.click()"
     class="-mx-4 -my-6 flex flex-col bg-[#F4F6F5] sm:-mx-6 lg:h-[calc(100dvh_-_var(--pos-top,6.5rem))] lg:flex-row"
 >
     {{-- Catalog --}}
@@ -138,6 +141,31 @@
 
         {{-- Product grid --}}
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            @if ($showFeeTile)
+                <button
+                    type="button"
+                    wire:key="fee-tile"
+                    wire:click="openFeeModal"
+                    @class([
+                        'relative flex flex-col rounded-[10px] border border-dashed bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md',
+                        'border-[#0F2A26]/40 hover:border-[#0F2A26]' => $fees === [],
+                        'border-emerald-400 ring-2 ring-emerald-400/30' => $fees !== [],
+                    ])
+                >
+                    @if ($fees !== [])
+                        <span class="absolute -right-2 -top-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-xs font-bold text-white shadow">{{ count($fees) }}</span>
+                    @endif
+                    <div class="flex items-start justify-between gap-2">
+                        <span class="truncate rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">Servicio</span>
+                    </div>
+                    <span class="mt-2.5 font-bold leading-snug text-slate-900">{{ $feeName }}</span>
+                    <span class="mt-0.5 text-xs text-slate-400">Trabajo del veterinario: describilo y poné el precio</span>
+                    <div class="mt-auto flex items-end justify-between gap-2 pt-4">
+                        <span class="text-sm font-semibold text-[#0F2A26]">+ Cargar honorarios</span>
+                        <span class="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">Sin stock</span>
+                    </div>
+                </button>
+            @endif
             @forelse ($this->catalog as $product)
                 @php
                     // Expired lots cannot be sold, so the card shows only the sellable units.
@@ -184,13 +212,15 @@
                     </div>
                 </button>
             @empty
-                <div class="col-span-full rounded-[10px] border-2 border-dashed border-slate-200 px-4 py-16 text-center text-slate-400">
-                    @if (trim($search) !== '' || $categoryId)
-                        No hay productos que coincidan con el filtro.
-                    @else
-                        Todavía no hay productos cargados.
-                    @endif
-                </div>
+                @unless ($showFeeTile && trim($search) !== '')
+                    <div class="col-span-full rounded-[10px] border-2 border-dashed border-slate-200 px-4 py-16 text-center text-slate-400">
+                        @if (trim($search) !== '' || $categoryId)
+                            No hay productos que coincidan con el filtro.
+                        @else
+                            Todavía no hay productos cargados.
+                        @endif
+                    </div>
+                @endunless
             @endforelse
         </div>
 
@@ -238,7 +268,7 @@
             <span>Total</span>
         </div>
         <div class="max-h-96 min-h-32 flex-1 overflow-y-auto px-5 lg:max-h-none short:min-h-24">
-            @forelse ($cart as $line)
+            @foreach ($cart as $line)
                 @php($byWeight = $line['by_weight'] ?? false)
                 <div wire:key="cart-{{ $line['product_id'] }}" class="flex items-center gap-3 border-b border-slate-100 py-3 last:border-b-0">
                     <div class="min-w-0 flex-1">
@@ -285,9 +315,19 @@
                     @endif
                     <span class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900">{{ $money(\App\Support\Quantity::lineTotal((float) $line['price'], $line['quantity'], $byWeight)) }}</span>
                 </div>
-            @empty
+            @endforeach
+            @foreach ($fees as $index => $fee)
+                <div wire:key="fee-{{ $index }}-{{ md5($fee['description'].$fee['price']) }}" class="flex items-center gap-3 border-b border-slate-100 py-3 last:border-b-0">
+                    <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-semibold text-slate-900" title="{{ $fee['description'] }}">{{ $fee['description'] }}</div>
+                    </div>
+                    <button type="button" wire:click="removeFee({{ $index }})" title="Quitar" class="flex size-7 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-400 hover:border-rose-300 hover:text-rose-600">&times;</button>
+                    <span class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900">{{ $money($fee['price']) }}</span>
+                </div>
+            @endforeach
+            @if ($empty)
                 <div class="py-12 text-center text-sm text-slate-400">Escaneá o tocá un producto para empezar la venta.</div>
-            @endforelse
+            @endif
         </div>
 
         {{-- Totals, payment and confirm --}}
@@ -376,7 +416,7 @@
                                 'border-slate-200 bg-white text-slate-900 focus:border-[#0F2A26] focus:ring-[#0F2A26]/10' => ! $receivedInvalid,
                             ])
                         >
-                        @if ($cart !== [] && $this->change !== null)
+                        @if (! $empty && $this->change !== null)
                             <span class="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg bg-emerald-100 px-2 py-1 text-right text-[11px] font-semibold leading-tight text-emerald-800">
                                 Cambio<br><span class="tabular-nums">{{ $money($this->change) }}</span>
                             </span>
@@ -395,7 +435,7 @@
                     type="button"
                     wire:click="clearCart"
                     wire:confirm="¿Vaciar el ticket?"
-                    @disabled($cart === [])
+                    @disabled($empty)
                     class="flex h-14 shrink-0 items-center justify-center px-4 text-sm font-semibold rounded-[10px] border border-slate-200 text-slate-500 hover:border-rose-300 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 short:h-12"
                 >
                     Vaciar
@@ -406,7 +446,7 @@
                     wire:click="confirm"
                     wire:loading.attr="disabled"
                     wire:target="confirm"
-                    @disabled($cart === [] || $receivedInvalid || ($onAccount && ! $producer))
+                    @disabled($empty || $receivedInvalid || ($onAccount && ! $producer))
                     class="flex h-14 flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#0F2A26] px-4 font-bold text-white shadow-md transition hover:bg-[#1A3D37] disabled:cursor-not-allowed disabled:opacity-40 short:h-12"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
@@ -419,6 +459,38 @@
             </div>
         </div>
     </aside>
+
+    {{-- Honorarios: the veterinarian's work, described here with its price. It has no stock. --}}
+    @if ($showFeeModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeFeeModal()" x-on:keydown.escape.window="$wire.closeFeeModal()">
+            <form wire:submit="addFee" role="dialog" aria-modal="true" aria-labelledby="fee-title" class="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+                <div>
+                    <h2 id="fee-title" class="text-lg font-semibold text-slate-900">{{ $feeName }}</h2>
+                    <p class="text-sm text-slate-500">Describí el trabajo y poné el precio. En el ticket o remito sale solo la descripción.</p>
+                </div>
+
+                <div>
+                    <x-form.label for="feeDescription">Descripción</x-form.label>
+                    <x-form.input id="feeDescription" type="text" wire:model="feeDescription" x-init="$nextTick(() => $el.focus())" maxlength="255" autocomplete="off" placeholder="Ej. Vacunación aftosa 30 cabezas" />
+                    <x-form.error name="feeDescription" />
+                </div>
+
+                <div>
+                    <x-form.label for="feePrice">Precio</x-form.label>
+                    <div class="relative">
+                        <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-semibold text-slate-400">$</span>
+                        <input id="feePrice" type="text" inputmode="decimal" wire:model="feePrice" autocomplete="off" class="w-full rounded-[10px] border border-slate-300 bg-slate-50 py-2.5 pl-8 pr-3 text-lg font-semibold tabular-nums text-slate-900 focus:border-[#0F2A26] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0F2A26]/10">
+                    </div>
+                    <x-form.error name="feePrice" />
+                </div>
+
+                <div class="flex gap-2">
+                    <button type="button" wire:click="closeFeeModal" class="flex-1 rounded-[10px] px-4 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Cancelar</button>
+                    <button type="submit" wire:loading.attr="disabled" wire:target="addFee" class="flex-1 rounded-[10px] bg-[#0F2A26] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#1A3D37] disabled:opacity-50">Agregar al ticket</button>
+                </div>
+            </form>
+        </div>
+    @endif
 
     {{-- Cash sale confirmed without the amount received: ask for it (or "monto justo") before charging. --}}
     @if ($showCashModal)

@@ -26,9 +26,10 @@ class CheckoutService
      * terminal's own block (see VoucherBlockService).
      *
      * Quantities are units, or grams for products sold by weight (their price is per kg).
+     * "fees" are honorarios lines: the work described at the mostrador and its price, without product nor stock.
      *
      * @param  array<int, array{product_id: int, quantity: int}>  $cartItems
-     * @param  array{type: string, producer_id?: int|null, payment_method?: string|null, voucher_number?: string|null, pos_terminal?: PosTerminal|null, user_id?: int|null, cash_session_id?: int|null, allow_over_limit?: bool}  $checkoutData
+     * @param  array{type: string, producer_id?: int|null, payment_method?: string|null, voucher_number?: string|null, pos_terminal?: PosTerminal|null, user_id?: int|null, cash_session_id?: int|null, allow_over_limit?: bool, fees?: list<array{description: string, amount: float|int|string}>}  $checkoutData
      *
      * @throws CreditLimitException
      * @throws Exception
@@ -47,8 +48,13 @@ class CheckoutService
         }
 
         $quantities = $this->groupQuantities($cartItems);
+        $fees = $this->feeItems($checkoutData['fees'] ?? []);
 
-        return DB::transaction(function () use ($quantities, $type, $producerId, $checkoutData) {
+        if ($quantities === [] && $fees === []) {
+            throw new Exception('El carrito está vacío.');
+        }
+
+        return DB::transaction(function () use ($quantities, $fees, $type, $producerId, $checkoutData) {
             $producer = $type === 'remito'
                 ? Producer::query()->lockForUpdate()->findOrFail($producerId)
                 : null;
@@ -89,6 +95,11 @@ class CheckoutService
                     'unit_price' => $product->price,
                     'subtotal' => $subtotal,
                 ];
+            }
+
+            foreach ($fees as $fee) {
+                $total += $fee['subtotal'];
+                $items[] = $fee;
             }
 
             $total = round($total, 2);
@@ -165,13 +176,42 @@ class CheckoutService
             $quantities[$productId] = ($quantities[$productId] ?? 0) + $qty;
         }
 
-        if ($quantities === []) {
-            throw new Exception('El carrito está vacío.');
-        }
-
         ksort($quantities);
 
         return $quantities;
+    }
+
+    /**
+     * Validate the honorarios lines and turn them into sale items without product.
+     *
+     * @param  list<array{description?: mixed, amount?: mixed}>  $fees
+     * @return list<array{product_id: null, description: string, quantity: int, sold_by_weight: bool, unit_price: float, subtotal: float}>
+     *
+     * @throws Exception
+     */
+    protected function feeItems(array $fees): array
+    {
+        return array_map(function (array $fee) {
+            $description = trim((string) ($fee['description'] ?? ''));
+            $amount = round((float) ($fee['amount'] ?? 0), 2);
+
+            if ($description === '' || mb_strlen($description) > 255) {
+                throw new Exception('Los honorarios necesitan una descripción (hasta 255 caracteres).');
+            }
+
+            if ($amount <= 0) {
+                throw new Exception("El importe de los honorarios «{$description}» tiene que ser mayor a cero.");
+            }
+
+            return [
+                'product_id' => null,
+                'description' => $description,
+                'quantity' => 1,
+                'sold_by_weight' => false,
+                'unit_price' => $amount,
+                'subtotal' => $amount,
+            ];
+        }, array_values($fees));
     }
 
     /**

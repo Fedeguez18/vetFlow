@@ -61,7 +61,7 @@ class CashAuditService
                 'kind' => $sale->type,
                 'voucher' => $sale->voucher_number,
                 'details' => $sale->saleItems
-                    ->map(fn (SaleItem $item) => $item->formattedQuantity().' × '.($item->product?->name ?? 'Producto eliminado'))
+                    ->map(fn (SaleItem $item) => $item->isFee() ? $item->name() : $item->formattedQuantity().' × '.$item->name())
                     ->all(),
                 'client' => $sale->producer?->name ?? 'Consumidor final',
                 'method' => $sale->type === 'remito' ? 'cuenta_corriente' : $sale->payment_method,
