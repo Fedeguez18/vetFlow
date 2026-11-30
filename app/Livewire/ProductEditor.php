@@ -36,6 +36,11 @@ class ProductEditor extends Component
         'ajuste' => 'Ajuste de stock',
     ];
 
+    /**
+     * Series of the SKUs proposed for new products ("ART-00001").
+     */
+    public const SKU_PREFIX = 'ART';
+
     public ProductForm $form;
 
     public bool $open = false;
@@ -63,11 +68,18 @@ class ProductEditor extends Component
     #[Locked]
     public ?string $generatedBarcode = null;
 
+    /**
+     * SKU proposed when the editor opened to create: it can be overwritten with the product's own code.
+     */
+    #[Locked]
+    public ?string $generatedSku = null;
+
     #[On('product-create')]
     public function create(): void
     {
         $this->form->reset();
         $this->form->product = null;
+        $this->form->sku = $this->generatedSku = Product::nextSku(self::SKU_PREFIX);
         $this->resetAdjustment();
         $this->resetValidation();
         $this->notice = null;
@@ -172,6 +184,12 @@ class ProductEditor extends Component
     public function save(ProductService $products): void
     {
         $this->form->normalize();
+
+        // Someone else saved a product with the proposed SKU while this one was being filled: take the next one.
+        if (! $this->form->isEditing() && $this->form->sku === $this->generatedSku && Product::where('sku', $this->generatedSku)->exists()) {
+            $this->form->sku = $this->generatedSku = Product::nextSku(self::SKU_PREFIX);
+        }
+
         $this->form->validate();
 
         $editing = $this->form->isEditing();

@@ -109,6 +109,26 @@ class Product extends Model
     }
 
     /**
+     * Next free SKU of a series, like "ART-00042": one more than the highest number already used with that prefix.
+     */
+    public static function nextSku(string $prefix): string
+    {
+        $last = static::query()
+            ->whereLike('sku', "{$prefix}-%")
+            ->pluck('sku')
+            ->map(fn (string $sku) => (int) substr($sku, strlen($prefix) + 1))
+            ->max() ?? 0;
+
+        for ($i = $last + 1; ; $i++) {
+            $sku = $prefix.'-'.str_pad((string) $i, 5, '0', STR_PAD_LEFT);
+
+            if (! static::query()->where('sku', $sku)->exists()) {
+                return $sku;
+            }
+        }
+    }
+
+    /**
      * A closed bag that can be opened into its loose product.
      */
     public function canBeOpened(): bool

@@ -84,6 +84,9 @@
                                         <label for="pf-sku" class="{{ $label }}">Código (SKU)</label>
                                         <input id="pf-sku" type="text" wire:model="form.sku" autocomplete="off" placeholder="Ej. IVM-315-500" class="{{ $input }} font-mono uppercase">
                                         @error('form.sku') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
+                                        @if (! $form->isEditing() && $generatedSku && $form->sku === $generatedSku)
+                                            <p class="mt-1 text-xs text-slate-400">Generado automáticamente. Podés reemplazarlo por el código del artículo.</p>
+                                        @endif
                                     </div>
                                     <div class="sm:col-span-2">
                                         <label for="pf-name" class="{{ $label }}">Nombre</label>

@@ -131,8 +131,78 @@ class ProductCreationTest extends TestCase
             ->set('form.barcode', '7790009998887')
             ->assertSet('form.product', null)
             ->assertSet('form.name', 'Producto nuevo')
-            ->assertSet('form.sku', '')
+            ->assertSet('form.sku', 'ART-00001')
             ->assertSet('notice', null);
+    }
+
+    public function test_creating_proposes_the_next_sku_of_the_series(): void
+    {
+        $category = Category::factory()->create();
+        Product::factory()->create(['sku' => 'ART-00007']);
+        Product::factory()->create(['sku' => 'IVM-315-500']);
+
+        Livewire::test(ProductEditor::class)
+            ->call('create')
+            ->assertSet('form.sku', 'ART-00008')
+            ->assertSee('Generado automáticamente.')
+            ->set('form.name', 'Jeringa 10 ml')
+            ->set('form.category_id', $category->id)
+            ->set('form.cost_price', '100')
+            ->set('form.markup_percent', '10')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->call('create')
+            ->assertSet('form.sku', 'ART-00009');
+
+        $this->assertSame('ART-00008', Product::where('name', 'Jeringa 10 ml')->sole()->sku);
+    }
+
+    public function test_the_proposed_sku_can_be_replaced(): void
+    {
+        $category = Category::factory()->create();
+
+        Livewire::test(ProductEditor::class)
+            ->call('create')
+            ->set('form.sku', 'jer-10')
+            ->set('form.name', 'Jeringa 10 ml')
+            ->set('form.category_id', $category->id)
+            ->set('form.cost_price', '100')
+            ->set('form.markup_percent', '10')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame('JER-10', Product::sole()->sku);
+    }
+
+    public function test_a_proposed_sku_taken_meanwhile_moves_to_the_next_one(): void
+    {
+        $category = Category::factory()->create();
+
+        $editor = Livewire::test(ProductEditor::class)
+            ->call('create')
+            ->assertSet('form.sku', 'ART-00001');
+
+        Product::factory()->create(['sku' => 'ART-00001']);
+
+        $editor->set('form.name', 'Jeringa 10 ml')
+            ->set('form.category_id', $category->id)
+            ->set('form.cost_price', '100')
+            ->set('form.markup_percent', '10')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame('ART-00002', Product::where('name', 'Jeringa 10 ml')->sole()->sku);
+    }
+
+    public function test_editing_keeps_the_products_own_sku(): void
+    {
+        $product = Product::factory()->create(['sku' => 'IVM-315-500']);
+
+        Livewire::test(ProductEditor::class)
+            ->call('create')
+            ->call('edit', $product->id)
+            ->assertSet('form.sku', 'IVM-315-500')
+            ->assertDontSee('Generado automáticamente.');
     }
 
     public function test_changing_the_barcode_while_editing_does_not_open_another_product(): void
@@ -182,6 +252,7 @@ class ProductCreationTest extends TestCase
     {
         Livewire::test(ProductEditor::class)
             ->call('create')
+            ->set('form.sku', '')
             ->set('form.name', 'Sin datos')
             ->set('form.cost_price', '0')
             ->set('form.price', '0')

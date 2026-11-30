@@ -184,12 +184,6 @@ class StockImportService
      */
     protected function generatedSku(): string
     {
-        for ($i = Product::count() + 1; ; $i++) {
-            $sku = 'IMP-'.str_pad((string) $i, 5, '0', STR_PAD_LEFT);
-
-            if (! Product::where('sku', $sku)->exists()) {
-                return $sku;
-            }
-        }
+        return Product::nextSku('IMP');
     }
 }
