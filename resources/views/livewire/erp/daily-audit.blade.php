@@ -41,7 +41,25 @@
             frame.contentWindow.print();
             setTimeout(() => frame.remove(), 1000);
         },
+        printTicket() {
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+            document.body.appendChild(frame);
+            const doc = frame.contentWindow.document;
+            doc.open();
+            doc.write(`<!DOCTYPE html><html><head><meta charset='utf-8'><title>Ticket</title><style>
+                body{font-family:ui-monospace,monospace;font-size:12px;width:72mm;margin:0 auto;padding:4mm 0;color:#000}
+                h1{font-size:16px;margin:0;text-align:center}.c{text-align:center}.r{text-align:right}
+                .row{display:flex;justify-content:space-between;gap:8px}.muted{color:#444;font-size:11px}
+                hr{border:0;border-top:1px dashed #000;margin:6px 0}.total{font-size:15px;font-weight:bold}
+            </style><\/head><body>${this.$refs.ticket.innerHTML}<\/body><\/html>`);
+            doc.close();
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+            setTimeout(() => frame.remove(), 1000);
+        },
     }"
+    x-on:print-sale-ticket.window="$nextTick(() => requestAnimationFrame(() => printTicket()))"
     {{-- No @if inside a tag: Livewire wraps it in comment markers whose ">" closes the tag. --}}
     {{ $isToday ? 'wire:poll.30s' : '' }}
     class="space-y-6"
@@ -220,7 +238,11 @@
                     <tr wire:key="{{ $entry['key'] }}" class="hover:bg-slate-50">
                         <td class="whitespace-nowrap px-4 py-3 font-mono text-slate-600">{{ $entry['time']->format($period === 'dia' ? 'H:i:s' : 'd/m H:i') }}</td>
                         <td class="whitespace-nowrap px-4 py-3">
-                            <span class="font-mono font-medium text-slate-800">{{ $entry['voucher'] }}</span>
+                            @if ($entry['kind'] === 'cobro')
+                                <a href="{{ route('erp.payments.receipt-pdf', $entry['id']) }}" target="_blank" title="Abrir el recibo para imprimir" class="font-mono font-medium text-teal-700 underline decoration-dotted underline-offset-4 hover:text-teal-900">{{ $entry['voucher'] }}</a>
+                            @else
+                                <button type="button" wire:click="printTicket({{ $entry['id'] }})" wire:loading.attr="disabled" wire:target="printTicket({{ $entry['id'] }})" title="Imprimir el {{ $entry['kind'] === 'remito' ? 'remito' : 'ticket' }}" class="font-mono font-medium text-teal-700 underline decoration-dotted underline-offset-4 hover:text-teal-900">{{ $entry['voucher'] }}</button>
+                            @endif
                             <span class="ml-1 rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $kinds[$entry['kind']][1] }}">{{ $kinds[$entry['kind']][0] }}</span>
                             @if ($entry['offline'])
                                 <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-300" title="Hecha en el mostrador sin internet y subida al volver la conexión">Sin conexión</span>
@@ -315,5 +337,10 @@
         <div class="row blank"><span>Efectivo contado:</span><span>$ ____________</span></div>
         <div class="row blank"><span>Diferencia:</span><span>$ ____________</span></div>
         <div class="sign">Firma responsable de caja</div>
+    </div>
+
+    {{-- 80 mm ticket of the sale picked in the log (printed through a hidden iframe) --}}
+    <div x-ref="ticket" class="hidden">
+        @include('livewire.pos.partials.ticket', ['sale' => $this->printSale, 'paymentLabel' => $ticketPaymentLabel])
     </div>
 </div>

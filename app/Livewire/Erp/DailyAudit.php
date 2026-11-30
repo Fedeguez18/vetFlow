@@ -4,7 +4,9 @@ namespace App\Livewire\Erp;
 
 use App\Exceptions\CashSessionException;
 use App\Livewire\Concerns\RequiresAdmin;
+use App\Livewire\Pos\PosDesk;
 use App\Models\CashSession;
+use App\Models\Sale;
 use App\Services\CashAuditService;
 use App\Services\CashSessionService;
 use Carbon\CarbonImmutable;
@@ -115,6 +117,30 @@ class DailyAudit extends Component
         return $cashSessions->forDay($this->day);
     }
 
+    /**
+     * Sale whose 80 mm ticket is being reprinted from the log.
+     */
+    public ?int $printSaleId = null;
+
+    #[Computed]
+    public function printSale(): ?Sale
+    {
+        return $this->printSaleId ? Sale::with(['producer', 'saleItems.product:id,name'])->find($this->printSaleId) : null;
+    }
+
+    /**
+     * Reprint a sale's ticket or remito: the view copies it into a hidden iframe and opens the print dialog.
+     */
+    public function printTicket(int $saleId): void
+    {
+        $this->printSaleId = $saleId;
+        unset($this->printSale);
+
+        if ($this->printSale) {
+            $this->dispatch('print-sale-ticket');
+        }
+    }
+
     public function reviewCashSession(int $id, CashSessionService $cashSessions): void
     {
         try {
@@ -132,6 +158,9 @@ class DailyAudit extends Component
     {
         return view('livewire.erp.daily-audit', [
             'methods' => CashAuditService::METHODS + ['sin_registrar' => 'Sin registrar'],
+            'ticketPaymentLabel' => $this->printSale
+                ? (PosDesk::PAYMENT_METHODS + CashAuditService::METHODS)[$this->printSale->type === 'remito' ? 'cuenta_corriente' : (string) $this->printSale->payment_method] ?? (string) $this->printSale->payment_method
+                : '',
         ]);
     }
 }

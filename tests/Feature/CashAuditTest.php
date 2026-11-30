@@ -202,4 +202,24 @@ class CashAuditTest extends TestCase
             ->assertSee('250 g × Dog Chow suelto')
             ->assertSee('Cobro de cuenta corriente');
     }
+
+    public function test_clicking_a_voucher_prints_its_ticket_and_a_payment_opens_its_receipt(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $sale = Sale::factory()->create(['voucher_number' => 'C-00000007', 'payment_method' => 'mercado_pago', 'total' => 3000, 'created_at' => today()->setTime(9, 0)]);
+        $sale->saleItems()->create(['product_id' => Product::factory()->create(['name' => 'Ivermectina 1%'])->id, 'quantity' => 2, 'unit_price' => 1500, 'subtotal' => 3000]);
+        $payment = Payment::factory()->for(Producer::factory())->create(['amount' => 5000, 'created_at' => today()->setTime(10, 0)]);
+
+        $html = Livewire::test(DailyAudit::class)
+            ->assertSeeHtml(route('erp.payments.receipt-pdf', $payment))
+            ->call('printTicket', $sale->id)
+            ->assertDispatched('print-sale-ticket')
+            ->html();
+
+        $ticket = preg_replace('/\s+/', ' ', strip_tags(substr($html, strpos($html, 'x-ref="ticket"'))));
+
+        $this->assertStringContainsString('C-00000007', $ticket);
+        $this->assertStringContainsString('Mercado Pago', $ticket);
+        $this->assertStringContainsString('Ivermectina 1%', $ticket);
+    }
 }

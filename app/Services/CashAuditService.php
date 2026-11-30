@@ -47,7 +47,7 @@ class CashAuditService
      * Every sale and account payment from the start of $from to the end of $to (or of $from alone), in chronological order.
      * "details" lists what was sold ("2 × Ivermectina…", "250 g × Alimento suelto") or what the payment was.
      *
-     * @return Collection<int, array{key: string, time: CarbonImmutable, kind: string, voucher: string, details: list<string>, client: string, method: ?string, amount: float, collected: float, user: ?string, user_role: ?string, offline: bool, needs_review: bool, notes: ?string}>
+     * @return Collection<int, array{key: string, id: int, time: CarbonImmutable, kind: string, voucher: string, details: list<string>, client: string, method: ?string, amount: float, collected: float, user: ?string, user_role: ?string, offline: bool, needs_review: bool, notes: ?string}>
      */
     public function entries(CarbonImmutable $from, ?CarbonImmutable $to = null): Collection
     {
@@ -56,6 +56,7 @@ class CashAuditService
         $sales = Sale::query()->with(['producer', 'user', 'saleItems.product:id,name'])->whereBetween('created_at', $range)->get()
             ->map(fn (Sale $sale) => [
                 'key' => "sale-{$sale->id}",
+                'id' => $sale->id,
                 'time' => $sale->created_at->toImmutable(),
                 'kind' => $sale->type,
                 'voucher' => $sale->voucher_number,
@@ -76,6 +77,7 @@ class CashAuditService
         $payments = Payment::query()->with(['producer', 'user'])->whereBetween('created_at', $range)->get()
             ->map(fn (Payment $payment) => [
                 'key' => "payment-{$payment->id}",
+                'id' => $payment->id,
                 'time' => $payment->created_at->toImmutable(),
                 'kind' => 'cobro',
                 'voucher' => sprintf('P-%08d', $payment->id),
