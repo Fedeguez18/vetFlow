@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\CatalogException;
 use App\Exceptions\StockException;
 use App\Models\Product;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +85,36 @@ class ProductService
             }
 
             return $product;
+        });
+    }
+
+    /**
+     * Remove a product from the catalog. One that was never sold is deleted with its lots, movements,
+     * price history and label; one that appears in sales gets a baja lógica instead, so remitos, tickets
+     * and the cash audit keep pointing to it.
+     *
+     * @return bool true when the product was deleted, false when it was given a baja.
+     *
+     * @throws CatalogException when the product already has a baja and was sold, so there is nothing left to do.
+     */
+    public function delete(Product $product): bool
+    {
+        return DB::transaction(function () use ($product) {
+            $product = Product::query()->lockForUpdate()->findOrFail($product->id);
+
+            if (! $product->saleItems()->exists()) {
+                $product->delete();
+
+                return true;
+            }
+
+            if (! $product->is_active) {
+                throw new CatalogException("«{$product->name}» ya está dado de baja y figura en ventas, así que no se puede eliminar.");
+            }
+
+            $product->update(['is_active' => false]);
+
+            return false;
         });
     }
 }

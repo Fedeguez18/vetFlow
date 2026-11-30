@@ -334,6 +334,15 @@
                                     >
                                         Editar
                                     </button>
+                                    @unless (! $product->is_active && $product->sale_items_exists)
+                                        <button
+                                            type="button"
+                                            wire:click="confirmDelete({{ $product->id }})"
+                                            class="rounded-lg px-2.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                                        >
+                                            Eliminar
+                                        </button>
+                                    @endunless
                                 </div>
                             </td>
                         </tr>
@@ -381,6 +390,47 @@
             @endif
         </div>
     </div>
+
+    {{-- Delete confirmation: a product never sold goes away for good; one with sales only gets a baja. --}}
+    @if ($deleting = $this->deletingProduct)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:keydown.escape.window="$wire.cancelDelete()" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.cancelDelete()">
+            <div class="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900">{{ $deleting->sale_items_exists ? 'Dar de baja' : 'Eliminar' }} «{{ $deleting->name }}»</h2>
+                    <p class="mt-1 text-sm text-slate-500">
+                        Stock actual: <span class="font-semibold text-slate-700">{{ $deleting->formatQuantity($deleting->stock) }}</span>@if ($deleting->lots_count > 0) en {{ $deleting->lots_count }} {{ $deleting->lots_count === 1 ? 'lote' : 'lotes' }}@endif.
+                    </p>
+                </div>
+
+                @if ($deleting->sale_items_exists)
+                    <div class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                        Este artículo figura en ventas, así que no se puede borrar sin romper los remitos, tickets y la auditoría de caja.
+                        Se va a <span class="font-semibold">dar de baja</span>: deja de aparecer en el POS y en los totales, y conserva su historial. Podés reactivarlo desde "Editar".
+                    </div>
+                @else
+                    <div class="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                        Se va a <span class="font-semibold">eliminar definitivamente</span> el artículo con su stock, lotes, movimientos e historial de precios. Esta acción no se puede deshacer.
+                    </div>
+                    @if ($deleting->bags()->exists())
+                        <p class="text-sm text-amber-700">Hay bolsas cerradas que se abren en este suelto: van a quedar sin suelto vinculado.</p>
+                    @endif
+                @endif
+
+                <div class="flex justify-end gap-2 pt-1">
+                    <button type="button" wire:click="cancelDelete" class="rounded-[10px] px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancelar</button>
+                    <button
+                        type="button"
+                        wire:click="deleteProduct"
+                        wire:loading.attr="disabled"
+                        wire:target="deleteProduct"
+                        class="rounded-[10px] bg-rose-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                    >
+                        Confirmar
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
 
     <livewire:product-editor />
     <livewire:restock-modal />

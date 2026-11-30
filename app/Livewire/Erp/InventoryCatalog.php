@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Erp;
 
+use App\Exceptions\CatalogException;
 use App\Exceptions\StockException;
 use App\Livewire\Concerns\RequiresAdmin;
 use App\Models\Category;
@@ -46,6 +47,8 @@ class InventoryCatalog extends Component
 
     #[Url(as: 'orden', except: 'name')]
     public string $sort = 'name';
+
+    public ?int $deletingProductId = null;
 
     public function updated(string $property): void
     {
@@ -134,6 +137,57 @@ class InventoryCatalog extends Component
 
         unset($this->products);
         $this->dispatch('toast', message: "Bolsa de {$loose->name} terminada: {$loose->formatQuantity(-$movement->quantity)} pasaron a merma.");
+    }
+
+    /**
+     * Open the confirmation to delete a product.
+     */
+    public function confirmDelete(int $productId): void
+    {
+        $this->deletingProductId = $productId;
+        unset($this->deletingProduct);
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingProductId = null;
+    }
+
+    /**
+     * Depurar the catalog: a product never sold is deleted; one with sales gets a baja to keep the history.
+     */
+    public function deleteProduct(ProductService $products): void
+    {
+        $product = $this->deletingProduct;
+        $this->deletingProductId = null;
+
+        if (! $product) {
+            return;
+        }
+
+        try {
+            $deleted = $products->delete($product);
+        } catch (CatalogException $e) {
+            $this->dispatch('toast', message: $e->getMessage(), type: 'error');
+
+            return;
+        }
+
+        unset($this->products, $this->kpis);
+        $this->dispatch('toast', message: $deleted
+            ? "Se eliminó {$product->name}."
+            : "{$product->name} figura en ventas: se dio de baja para conservar el historial y ya no aparece en el POS.");
+    }
+
+    /**
+     * The product waiting for the delete confirmation, with what is about to go away.
+     */
+    #[Computed]
+    public function deletingProduct(): ?Product
+    {
+        return $this->deletingProductId
+            ? Product::query()->withCount('lots')->withExists('saleItems')->find($this->deletingProductId)
+            : null;
     }
 
     /**
@@ -231,6 +285,7 @@ class InventoryCatalog extends Component
 
         return Product::query()
             ->with(['category', 'nextLot', 'bulkProduct:id,stock,sold_by_weight', 'bags'])
+            ->withExists('saleItems')
             ->inventory($this->search, $this->categoryId, $sort)
             ->paginate(self::PER_PAGE);
     }
