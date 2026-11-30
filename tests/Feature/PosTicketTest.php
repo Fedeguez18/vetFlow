@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\Pos\PosDesk;
 use App\Models\Producer;
 use App\Models\Product;
+use App\Models\Sale;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -55,5 +56,58 @@ class PosTicketTest extends TestCase
             ->assertSee('Estancia La Josefina')
             ->assertSee('La Josefina S.A.')
             ->assertSee('$12.500');
+    }
+
+    public function test_a_cash_sale_without_the_amount_received_asks_for_it_before_charging(): void
+    {
+        $this->openCashRegister();
+        $product = Product::factory()->create(['is_active' => true, 'tracks_expiry' => false, 'stock' => 10, 'price' => 1500]);
+
+        $pos = Livewire::test(PosDesk::class)
+            ->call('addProduct', $product->id)
+            ->set('paymentMethod', 'efectivo')
+            ->call('confirm')
+            ->assertSet('showCashModal', true)
+            ->assertSee('Cobro en efectivo')
+            ->assertNotDispatched('print-ticket');
+
+        $this->assertSame(0, Sale::count());
+
+        $pos->set('received', '1000')
+            ->call('confirm')
+            ->assertSet('showCashModal', true)
+            ->assertSee('Faltan $500.')
+            ->assertNotDispatched('print-ticket');
+
+        $pos->set('received', '2000')
+            ->assertSee('$500')
+            ->call('confirm')
+            ->assertSet('showCashModal', false)
+            ->assertSet('alert', 'Venta C-00000001 registrada. Cambio: $500.')
+            ->assertDispatched('print-ticket');
+
+        $this->assertSame(1, Sale::count());
+    }
+
+    public function test_the_cash_window_charges_the_exact_amount_or_closes_without_selling(): void
+    {
+        $this->openCashRegister();
+        $product = Product::factory()->create(['is_active' => true, 'tracks_expiry' => false, 'stock' => 10, 'price' => 1500.5]);
+
+        $pos = Livewire::test(PosDesk::class)
+            ->call('addProduct', $product->id)
+            ->call('confirm')
+            ->call('closeCashModal')
+            ->assertSet('showCashModal', false);
+
+        $this->assertSame(0, Sale::count());
+
+        $pos->call('confirm')
+            ->call('confirmExactCash')
+            ->assertSet('showCashModal', false)
+            ->assertSet('alert', 'Venta C-00000001 registrada.')
+            ->assertDispatched('print-ticket');
+
+        $this->assertSame('1500.50', Sale::sole()->total);
     }
 }

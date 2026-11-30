@@ -87,7 +87,7 @@ class PagesSmokeTest extends TestCase
         Livewire::test(PosDesk::class)
             ->call('addByCode', '7798101000011')
             ->assertSet('alert', 'Escaneado: 7798101000011 — Vacuna Anticarbunclosa Bovina añadido al ticket.')
-            ->call('confirm')
+            ->call('confirmExactCash')
             ->assertDispatched('print-ticket');
 
         $this->assertSame(9, $soonest->fresh()->quantity);

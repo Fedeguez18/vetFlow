@@ -124,7 +124,7 @@ class CashRegisterTest extends TestCase
         $producer = Producer::factory()->create(['name' => 'Estancia La Josefina']);
 
         $pos = Livewire::test(PosDesk::class);
-        $pos->call('addProduct', $product->id)->set('paymentMethod', 'efectivo')->call('confirm');
+        $pos->call('addProduct', $product->id)->set('paymentMethod', 'efectivo')->call('confirmExactCash');
         $pos->call('addProduct', $product->id)->set('paymentMethod', 'mercado_pago')->call('confirm');
         $pos->call('addProduct', $product->id)->call('selectProducer', $producer->id)->set('paymentMethod', 'cuenta_corriente')->call('confirm');
 

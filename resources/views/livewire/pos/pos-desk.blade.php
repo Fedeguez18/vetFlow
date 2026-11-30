@@ -19,6 +19,8 @@
 <div
     x-data="{
         q: '',
+        askPrint: false,
+        printVoucher: '',
         scan() {
             const code = this.q.trim();
             this.q = '';
@@ -26,7 +28,7 @@
         },
         refocus() {
             setTimeout(() => {
-                if (! ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+                if (! this.askPrint && ! ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
                     this.$refs.scan.focus();
                 }
             }, 120);
@@ -52,15 +54,19 @@
             frame.contentWindow.print();
             setTimeout(() => { frame.remove(); this.$refs.scan.focus(); }, 1000);
         },
+        answerPrint(print) {
+            this.askPrint = false;
+            print ? this.$nextTick(() => requestAnimationFrame(() => this.printTicket())) : this.$nextTick(() => this.$refs.scan.focus());
+        },
     }"
     x-init="fit(); $nextTick(() => $refs.scan.focus())"
     x-on:resize.window="fit()"
     x-on:focusout="refocus()"
     x-on:focus-scan.window="$nextTick(() => $refs.scan.focus())"
     x-on:scan-restore.window="if (! q) { q = $event.detail.code; $nextTick(() => $refs.scan.select()) }"
-    x-on:print-ticket.window="$nextTick(() => requestAnimationFrame(() => printTicket()))"
-    x-on:keydown.f2.window.prevent="$refs.scan.focus(); $refs.scan.select()"
-    x-on:keydown.f9.window.prevent="$refs.confirm.disabled || $refs.confirm.click()"
+    x-on:print-ticket.window="printVoucher = $event.detail.voucher ?? ''; askPrint = true; $nextTick(() => $refs.printYes.focus())"
+    x-on:keydown.f2.window.prevent="askPrint || ($refs.scan.focus(), $refs.scan.select())"
+    x-on:keydown.f9.window.prevent="askPrint || $refs.confirm.disabled || $refs.confirm.click()"
     class="-mx-4 -my-6 flex flex-col bg-[#F4F6F5] sm:-mx-6 lg:h-[calc(100dvh_-_var(--pos-top,6.5rem))] lg:flex-row"
 >
     {{-- Catalog --}}
@@ -414,6 +420,61 @@
         </div>
     </aside>
 
+    {{-- Cash sale confirmed without the amount received: ask for it (or "monto justo") before charging. --}}
+    @if ($showCashModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeCashModal()" x-on:keydown.escape.window="$wire.closeCashModal()">
+            <form wire:submit="confirm" role="dialog" aria-modal="true" aria-labelledby="cash-received-title" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+                <div>
+                    <h2 id="cash-received-title" class="text-lg font-semibold text-slate-900">Cobro en efectivo</h2>
+                    <p class="text-sm text-slate-500">Ingresá con cuánto paga el cliente para calcular el cambio.</p>
+                </div>
+
+                <div class="flex items-baseline justify-between rounded-[10px] bg-slate-50 px-4 py-3">
+                    <span class="text-sm font-semibold text-slate-600">Total</span>
+                    <span class="text-2xl font-bold tabular-nums tracking-tight text-slate-900">{{ $money($total) }}</span>
+                </div>
+
+                <div>
+                    <x-form.label for="cashReceived">Monto recibido</x-form.label>
+                    <div class="relative">
+                        <span @class(['pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-semibold', 'text-rose-500' => $receivedInvalid, 'text-slate-400' => ! $receivedInvalid])>$</span>
+                        <input
+                            id="cashReceived"
+                            type="text"
+                            inputmode="decimal"
+                            wire:model.live.debounce.300ms="received"
+                            x-init="$nextTick(() => $el.focus())"
+                            autocomplete="off"
+                            @class([
+                                'w-full rounded-[10px] border py-3 pl-8 pr-3 text-xl font-semibold tabular-nums focus:outline-none focus:ring-4',
+                                'border-rose-400 bg-rose-50 text-rose-700 focus:ring-rose-500/15' => $receivedInvalid,
+                                'border-slate-200 bg-white text-slate-900 focus:border-[#0F2A26] focus:ring-[#0F2A26]/10' => ! $receivedInvalid,
+                            ])
+                        >
+                    </div>
+                    @if ($receivedInvalid)
+                        <p class="mt-1 text-xs font-medium text-rose-600">
+                            {{ $this->receivedAmount === null ? 'Monto inválido.' : 'Faltan '.$money($total - $this->receivedAmount).'.' }}
+                        </p>
+                    @elseif ($this->change !== null)
+                        <p class="mt-2 flex items-baseline justify-between rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+                            Cambio <span class="text-lg tabular-nums">{{ $money($this->change) }}</span>
+                        </p>
+                    @endif
+                </div>
+
+                <button type="button" wire:click="confirmExactCash" wire:loading.attr="disabled" wire:target="confirm,confirmExactCash" class="w-full rounded-[10px] border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:border-[#0F2A26] hover:text-[#0F2A26] disabled:opacity-50">
+                    Monto justo, sin cambio
+                </button>
+
+                <div class="flex gap-2">
+                    <button type="button" wire:click="closeCashModal" class="flex-1 rounded-[10px] px-4 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">Cancelar</button>
+                    <button type="submit" wire:loading.attr="disabled" wire:target="confirm,confirmExactCash" class="flex-1 rounded-[10px] bg-[#0F2A26] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#1A3D37] disabled:cursor-not-allowed disabled:opacity-50">Cobrar e imprimir</button>
+                </div>
+            </form>
+        </div>
+    @endif
+
     {{-- Cerrar caja: the user declares the counted cash without seeing the expected amount. --}}
     @if ($showCloseModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeCloseModal()">
@@ -436,6 +497,21 @@
             </form>
         </div>
     @endif
+
+    {{-- After a sale: ask before opening the print dialog. Enter answers yes, Escape no. --}}
+    <div wire:ignore x-show="askPrint" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-on:click.self="answerPrint(false)" x-on:keydown.escape.window="askPrint && answerPrint(false)">
+        <div role="dialog" aria-modal="true" aria-labelledby="ask-print-title" class="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+            <div>
+                <h2 id="ask-print-title" class="text-lg font-semibold text-slate-900">¿Desea imprimir el ticket?</h2>
+                <p class="text-sm text-slate-500">Venta <span x-text="printVoucher"></span> registrada. Si no lo imprimís ahora, podés hacerlo después con «Reimprimir».</p>
+            </div>
+
+            <div class="flex gap-2">
+                <button type="button" x-on:click="answerPrint(false)" class="flex-1 rounded-[10px] px-4 py-2.5 text-sm font-semibold text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50">No</button>
+                <button type="button" x-ref="printYes" x-on:click="answerPrint(true)" class="flex-1 rounded-[10px] bg-[#0F2A26] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#1A3D37] focus:outline-none focus:ring-4 focus:ring-[#0F2A26]/25">Sí, imprimir</button>
+            </div>
+        </div>
+    </div>
 
     {{-- Printable ticket (copied into a hidden iframe on print) --}}
     <div x-ref="ticket" class="hidden">

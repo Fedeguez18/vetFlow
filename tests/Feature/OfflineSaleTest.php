@@ -83,12 +83,12 @@ class OfflineSaleTest extends TestCase
         $this->openCashRegister();
 
         Livewire::test(PosDesk::class)->assertSee('#C-00000001')
-            ->call('addProduct', $product->id)->call('confirm')
+            ->call('addProduct', $product->id)->call('confirmExactCash')
             ->assertDispatched('pos-sale-registered', voucher: 'C-00000001')
             ->assertSee('#C-00000002');
 
         $this->openCashRegister();
-        Livewire::test(PosDesk::class)->call('addProduct', $product->id)->call('confirm');
+        Livewire::test(PosDesk::class)->call('addProduct', $product->id)->call('confirmExactCash');
 
         $this->assertSame(['C-00000001', 'C-00000051'], Sale::query()->orderBy('id')->pluck('voucher_number')->all());
         $this->assertSame('C-00000101', Sale::factory()->create()->voucher_number, 'Lo que no sale de una terminal sigue el contador general, después de los bloques.');
@@ -171,7 +171,7 @@ class OfflineSaleTest extends TestCase
     {
         $cashSession = $this->openCashRegister();
         $product = Product::factory()->create(['is_active' => true, 'stock' => 10, 'price' => 100]);
-        Livewire::test(PosDesk::class)->call('addProduct', $product->id)->call('confirm');
+        Livewire::test(PosDesk::class)->call('addProduct', $product->id)->call('confirmExactCash');
 
         $reused = $this->postJson(route('pos.offline.sync'), $this->offlineSale($cashSession, [['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 100]], ['voucher_number' => 'C-00000001']))
             ->assertOk()->json();

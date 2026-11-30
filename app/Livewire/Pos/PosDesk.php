@@ -77,6 +77,11 @@ class PosDesk extends Component
      */
     public int $alertId = 0;
 
+    /**
+     * Cash sale confirmed without the amount received: a window asks for it before charging.
+     */
+    public bool $showCashModal = false;
+
     public bool $showCloseModal = false;
 
     /**
@@ -250,11 +255,27 @@ class PosDesk extends Component
     public function updatedPaymentMethod(): void
     {
         $this->creditLimitWarning = null;
+        $this->showCashModal = false;
+    }
+
+    public function closeCashModal(): void
+    {
+        $this->showCashModal = false;
+        $this->dispatch('focus-scan');
+    }
+
+    /**
+     * "Monto justo" in the cash window: the customer paid exactly the total, no change.
+     */
+    public function confirmExactCash(CheckoutService $checkout): void
+    {
+        $this->received = number_format($this->total, 2, ',', '.');
+        $this->confirm($checkout);
     }
 
     public function clearCart(): void
     {
-        $this->reset('cart', 'producerId', 'paymentMethod', 'received', 'search', 'alert', 'creditLimitWarning');
+        $this->reset('cart', 'producerId', 'paymentMethod', 'received', 'search', 'alert', 'creditLimitWarning', 'showCashModal');
         $this->dispatch('focus-scan');
     }
 
@@ -294,7 +315,13 @@ class PosDesk extends Component
 
         $change = null;
 
-        if ($this->paymentMethod === 'efectivo' && trim($this->received) !== '') {
+        if ($this->paymentMethod === 'efectivo') {
+            if (trim($this->received) === '') {
+                $this->showCashModal = true;
+
+                return;
+            }
+
             if ($this->receivedAmount === null || $this->receivedAmount < $this->total) {
                 $this->notify('El monto recibido es menor al total.');
 
@@ -332,11 +359,11 @@ class PosDesk extends Component
 
         $this->lastSaleId = $sale->id;
         $this->lastPaymentMethod = $this->paymentMethod;
-        $this->reset('cart', 'producerId', 'paymentMethod', 'received', 'search', 'creditLimitWarning');
+        $this->reset('cart', 'producerId', 'paymentMethod', 'received', 'search', 'creditLimitWarning', 'showCashModal');
         unset($this->lastSale, $this->producers, $this->catalog, $this->nextVoucher);
 
         $this->notify("Venta {$sale->voucher_number} registrada.".($change ? ' Cambio: '.Pricing::money($change).'.' : ''), 'success');
-        $this->dispatch('print-ticket');
+        $this->dispatch('print-ticket', voucher: $sale->voucher_number);
         // The browser's copy for working without internet learns the number is used and refreshes the stock.
         $this->dispatch('pos-sale-registered', voucher: $sale->voucher_number);
     }

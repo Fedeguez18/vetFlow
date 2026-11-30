@@ -76,7 +76,7 @@ class WeightSalesTest extends TestCase
 
         $this->assertSame(2000.0, $component->get('total'));
 
-        $component->set('paymentMethod', 'efectivo')->call('confirm');
+        $component->set('paymentMethod', 'efectivo')->call('confirmExactCash');
 
         $this->assertSame('2000.00', Sale::sole()->total);
         $this->assertSame(9750, $food->fresh()->stock);
