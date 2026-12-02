@@ -205,23 +205,37 @@
                         <div x-show="line.by_weight" class="flex shrink-0 items-center gap-1">
                             <button type="button" x-on:click="remove(line.product_id)" title="Quitar" class="flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-400 hover:text-rose-600">&times;</button>
                             <input
-                                type="number"
-                                min="1"
-                                title="Gramos"
+                                type="text"
+                                inputmode="decimal"
+                                autocomplete="off"
+                                title="Peso en kg (por ejemplo 1,250)"
                                 x-bind:id="'offline-weight-' + line.product_id"
-                                x-bind:value="line.quantity"
-                                x-on:change="setQuantity(line.product_id, $event.target.value); $event.target.value = line.quantity"
+                                x-bind:value="kilosForInput(line.quantity)"
+                                x-on:change="setWeight(line.product_id, $event.target.value); $event.target.value = kilosForInput(line.quantity)"
                                 x-on:keydown.enter.prevent="$el.blur(); $refs.scan.focus()"
-                                class="w-16 rounded-md border border-slate-200 px-1.5 py-1 text-right text-sm font-semibold tabular-nums [appearance:textfield] focus:border-[#0F2A26] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                class="w-16 rounded-md border border-slate-200 px-1.5 py-1 text-right text-sm font-semibold tabular-nums focus:border-[#0F2A26] focus:outline-none"
                             >
-                            <span class="text-xs font-semibold text-slate-500">g</span>
+                            <span class="text-xs font-semibold text-slate-500">kg</span>
                         </div>
                         <div x-show="! line.by_weight" class="flex shrink-0 items-center">
                             <button type="button" x-on:click="line.quantity <= 1 ? remove(line.product_id) : setQuantity(line.product_id, line.quantity - 1)" class="flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:text-rose-600">&minus;</button>
                             <span class="w-9 text-center text-sm font-semibold tabular-nums" x-text="line.quantity"></span>
                             <button type="button" x-on:click="setQuantity(line.product_id, line.quantity + 1)" class="flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:text-[#0F2A26]">+</button>
                         </div>
-                        <span class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900" x-text="money(lineTotal(line.price, line.quantity, line.by_weight))"></span>
+                        <label x-show="line.by_weight" class="flex w-24 shrink-0 items-center gap-0.5 rounded-md border border-slate-200 px-1.5 py-1 focus-within:border-[#0F2A26]" title="Precio final: tipeá el importe y se calcula el peso">
+                            <span class="text-sm font-bold text-slate-400">$</span>
+                            <input
+                                type="text"
+                                inputmode="decimal"
+                                autocomplete="off"
+                                x-bind:value="amountForInput(cartLineTotal(line))"
+                                x-on:change="setAmount(line.product_id, $event.target.value); $event.target.value = amountForInput(cartLineTotal(line))"
+                                x-on:focus="$el.select()"
+                                x-on:keydown.enter.prevent="$el.blur(); $refs.scan.focus()"
+                                class="w-full min-w-0 border-0 bg-transparent p-0 text-right text-sm font-bold tabular-nums text-slate-900 focus:outline-none focus:ring-0"
+                            >
+                        </label>
+                        <span x-show="! line.by_weight" class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900" x-text="money(cartLineTotal(line))"></span>
                     </div>
                 </template>
                 <div x-show="lines.length === 0" class="py-12 text-center text-sm text-slate-400">Escaneá o tocá un producto para empezar la venta.</div>

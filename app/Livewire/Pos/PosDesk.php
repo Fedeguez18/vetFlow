@@ -48,9 +48,10 @@ class PosDesk extends Component
     public ?int $categoryId = null;
 
     /**
-     * Cart lines keyed by product id. Lines "by_weight" hold grams and a price per kg.
+     * Cart lines keyed by product id. Lines "by_weight" hold grams and a price per kg, plus the "amount" the
+     * cashier typed when the customer asks for a sum of money instead of a weight ($1000 of loose food).
      *
-     * @var array<int, array{product_id: int, name: string, barcode: ?string, price: string, stock: int, quantity: int, by_weight?: bool}>
+     * @var array<int, array{product_id: int, name: string, barcode: ?string, price: string, stock: int, quantity: int, by_weight?: bool, amount?: ?string}>
      */
     public array $cart = [];
 
@@ -257,6 +258,67 @@ class PosDesk extends Component
         }
 
         $this->cart[$productId]['quantity'] = $quantity;
+        $this->cart[$productId]['amount'] = null;
+        $this->creditLimitWarning = null;
+    }
+
+    /**
+     * Weight of a loose food line typed in kg off the scale: "1,250" (or "1.250") is 1250 g.
+     */
+    public function setWeight(int $productId, mixed $kilos): void
+    {
+        if (! isset($this->cart[$productId])) {
+            return;
+        }
+
+        $grams = Quantity::gramsFromWeighedKilos($kilos);
+
+        if ($grams === null || $grams <= 0) {
+            $this->notify('Ingresá el peso en kg, por ejemplo 1,250.');
+
+            return;
+        }
+
+        $this->setQuantity($productId, $grams);
+    }
+
+    /**
+     * Final price of a loose food line: the customer asks for "$1000 de alimento" and the grams follow from
+     * the price per kg. An empty field goes back to charging the weight.
+     */
+    public function setAmount(int $productId, mixed $amount): void
+    {
+        $line = $this->cart[$productId] ?? null;
+
+        if (! $line || ! ($line['by_weight'] ?? false)) {
+            return;
+        }
+
+        if (trim((string) $amount) === '') {
+            $this->cart[$productId]['amount'] = null;
+
+            return;
+        }
+
+        $value = Pricing::parse($amount);
+        $value = $value === null ? null : round($value, 2);
+        $grams = $value === null ? 0 : Quantity::gramsForAmount($value, (float) $line['price']);
+
+        if ($value === null || $value <= 0 || $grams <= 0) {
+            $this->notify('Ingresá un importe mayor a cero.');
+
+            return;
+        }
+
+        if ($grams > $line['stock']) {
+            $this->notify("Stock insuficiente de {$line['name']}: ".Pricing::money($value).' son '
+                .Quantity::format($grams, true).' y hay '.Quantity::format($line['stock'], true).'.');
+
+            return;
+        }
+
+        $this->cart[$productId]['quantity'] = $grams;
+        $this->cart[$productId]['amount'] = (string) $value;
         $this->creditLimitWarning = null;
     }
 
@@ -403,6 +465,7 @@ class PosDesk extends Component
         $cartItems = array_values(array_map(fn (array $line) => [
             'product_id' => $line['product_id'],
             'quantity' => $line['quantity'],
+            'amount' => $line['amount'] ?? null,
         ], $this->cart));
 
         try {
@@ -508,7 +571,9 @@ class PosDesk extends Component
     public function total(): float
     {
         return round(array_sum(array_map(
-            fn (array $line) => Quantity::lineTotal((float) $line['price'], $line['quantity'], $line['by_weight'] ?? false),
+            fn (array $line) => isset($line['amount'])
+                ? (float) $line['amount']
+                : Quantity::lineTotal((float) $line['price'], $line['quantity'], $line['by_weight'] ?? false),
             $this->cart,
         )) + array_sum(array_map(fn (array $fee) => (float) $fee['price'], $this->fees)), 2);
     }
@@ -590,6 +655,7 @@ class PosDesk extends Component
             'stock' => $available,
             'quantity' => $byWeight ? min(Quantity::GRAMS_PER_KG, $available) : $current + 1,
             'by_weight' => $byWeight,
+            'amount' => null,
         ];
 
         $this->creditLimitWarning = null;

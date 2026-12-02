@@ -279,18 +279,18 @@
                     <div class="flex shrink-0 items-center gap-1">
                         <button type="button" wire:click="removeItem({{ $line['product_id'] }})" title="Quitar" class="flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-400 hover:border-rose-300 hover:text-rose-600">&times;</button>
                         <input
-                            type="number"
-                            min="1"
-                            max="{{ $line['stock'] }}"
-                            value="{{ $line['quantity'] }}"
-                            title="Gramos"
+                            type="text"
+                            inputmode="decimal"
+                            autocomplete="off"
+                            value="{{ \App\Support\Quantity::kilosForInput($line['quantity']) }}"
+                            title="Peso en kg (por ejemplo 1,250)"
                             x-on:focus-weight.window="if ($event.detail.productId === {{ $line['product_id'] }}) $nextTick(() => { $el.focus(); $el.select(); })"
                             x-init="$nextTick(() => { $el.focus(); $el.select(); })"
-                            wire:change="setQuantity({{ $line['product_id'] }}, $event.target.value)"
+                            wire:change="setWeight({{ $line['product_id'] }}, $event.target.value)"
                             x-on:keydown.enter.prevent="$el.blur(); $dispatch('focus-scan')"
-                            class="w-16 rounded-md border border-slate-200 px-1.5 py-1 text-right text-sm font-semibold tabular-nums [appearance:textfield] focus:border-[#0F2A26] focus:outline-none focus:ring-2 focus:ring-[#0F2A26]/10 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            class="w-16 rounded-md border border-slate-200 px-1.5 py-1 text-right text-sm font-semibold tabular-nums focus:border-[#0F2A26] focus:outline-none focus:ring-2 focus:ring-[#0F2A26]/10"
                         >
-                        <span class="text-xs font-semibold text-slate-500">g</span>
+                        <span class="text-xs font-semibold text-slate-500">kg</span>
                     </div>
                     @else
                     <div class="flex shrink-0 items-center">
@@ -313,7 +313,24 @@
                         <button type="button" wire:click="setQuantity({{ $line['product_id'] }}, {{ $line['quantity'] + 1 }})" class="flex size-7 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:border-[#0F2A26]/40 hover:text-[#0F2A26]">+</button>
                     </div>
                     @endif
-                    <span class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900">{{ $money(\App\Support\Quantity::lineTotal((float) $line['price'], $line['quantity'], $byWeight)) }}</span>
+                    @php($lineAmount = isset($line['amount']) ? (float) $line['amount'] : \App\Support\Quantity::lineTotal((float) $line['price'], $line['quantity'], $byWeight))
+                    @if ($byWeight)
+                    <label class="flex w-24 shrink-0 items-center gap-0.5 rounded-md border border-slate-200 px-1.5 py-1 focus-within:border-[#0F2A26] focus-within:ring-2 focus-within:ring-[#0F2A26]/10" title="Precio final: tipeá el importe y se calcula el peso">
+                        <span class="text-sm font-bold text-slate-400">$</span>
+                        <input
+                            type="text"
+                            inputmode="decimal"
+                            autocomplete="off"
+                            value="{{ number_format($lineAmount, fmod($lineAmount, 1) < 0.005 ? 0 : 2, ',', '.') }}"
+                            wire:change="setAmount({{ $line['product_id'] }}, $event.target.value)"
+                            x-on:focus="$el.select()"
+                            x-on:keydown.enter.prevent="$el.blur(); $dispatch('focus-scan')"
+                            class="w-full min-w-0 border-0 bg-transparent p-0 text-right text-sm font-bold tabular-nums text-slate-900 focus:outline-none focus:ring-0"
+                        >
+                    </label>
+                    @else
+                    <span class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900">{{ $money($lineAmount) }}</span>
+                    @endif
                 </div>
             @endforeach
             @foreach ($fees as $index => $fee)

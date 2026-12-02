@@ -124,6 +124,36 @@ export function lineTotal(price, quantity, byWeight) {
     return Math.round((price * quantity) / (byWeight ? 1000 : 1) * 100) / 100;
 }
 
+/** Amount of a cart line: the final price typed for loose food, or the quantity at the price. */
+export function cartLineTotal(line) {
+    return line.amount != null ? line.amount : lineTotal(line.price, line.quantity, line.by_weight);
+}
+
+/** Kilos off the scale as grams, like the server's Quantity::gramsFromWeighedKilos: "1,250" and "1.250" are 1250 g. */
+export function gramsFromWeighedKilos(value) {
+    const kilos = String(value ?? '').replace(/\s|kg/gi, '');
+    const parsed = ! kilos.includes(',') && (kilos.match(/\./g) ?? []).length === 1
+        ? (/^(\d+\.\d*|\.\d+)$/.test(kilos) ? Number(kilos) : null)
+        : parseAmount(kilos);
+    return parsed === null ? null : Math.round(parsed * 1000);
+}
+
+/** Grams as the kilos shown in the scale field: 1250 → "1,250". */
+export function kilosForInput(grams) {
+    return (grams / 1000).toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false });
+}
+
+/** Grams a typed amount buys at the price per kg, like the server's Quantity::gramsForAmount. */
+export function gramsForAmount(amount, pricePerKg) {
+    return pricePerKg > 0 ? Math.round(amount / pricePerKg * 1000) : 0;
+}
+
+/** Final price shown in the amount field: "1.000" or "1.000,50". */
+export function amountForInput(amount) {
+    const decimals = Math.abs(amount % 1) < 0.005 ? 0 : 2;
+    return amount.toLocaleString('es-AR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
 /** "3" units, or "350 g" / "2,5 kg" like the server's Quantity::format. */
 export function formatQuantity(quantity, byWeight) {
     if (! byWeight) return String(quantity);
@@ -481,7 +511,7 @@ function ticketHtml(sale, snapshot) {
     const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     const producer = snapshot.producers.find((p) => p.id === sale.producer_id);
     const lines = sale.items.map((item) => `<div>${escape(item.name)}</div>
-        <div class="row muted"><span>${formatQuantity(item.quantity, item.by_weight)} x ${money(item.unit_price)}${item.by_weight ? '/kg' : ''}</span><span>${money(lineTotal(item.unit_price, item.quantity, item.by_weight))}</span></div>`).join('');
+        <div class="row muted"><span>${formatQuantity(item.quantity, item.by_weight)} x ${money(item.unit_price)}${item.by_weight ? '/kg' : ''}</span><span>${money(item.amount != null ? item.amount : lineTotal(item.unit_price, item.quantity, item.by_weight))}</span></div>`).join('');
     return `<h1>veteFlow</h1><div class="c muted">Veterinaria rural</div><hr>
         <div class="row"><span>${sale.type === 'remito' ? 'REMITO' : 'TICKET'}</span><span>${escape(sale.voucher_number ?? sale.provisional_number)}</span></div>
         ${sale.voucher_number ? '' : '<div class="c muted">Comprobante provisorio: el número definitivo se asigna al volver internet</div>'}
@@ -657,7 +687,7 @@ function posOffline() {
         },
 
         get total() {
-            return Math.round(this.lines.reduce((sum, line) => sum + lineTotal(line.price, line.quantity, line.by_weight), 0) * 100) / 100;
+            return Math.round(this.lines.reduce((sum, line) => sum + cartLineTotal(line), 0) * 100) / 100;
         },
 
         get onAccount() {
@@ -702,8 +732,8 @@ function posOffline() {
                 this.notify(stock > 0 ? `Stock insuficiente de ${product.name}: disponible ${formatQuantity(stock, byWeight)}.` : `${product.name} no tiene stock.`);
                 return;
             }
-            // Weight enters once with 1 kg (or what is left) and the grams field gets the focus.
-            this.cart[product.id] = { product_id: product.id, name: product.name, price: product.price, stock, quantity: byWeight ? Math.min(1000, stock) : inCart + 1, by_weight: byWeight };
+            // Weight enters once with 1 kg (or what is left) and the kilos field gets the focus.
+            this.cart[product.id] = { product_id: product.id, name: product.name, price: product.price, stock, quantity: byWeight ? Math.min(1000, stock) : inCart + 1, by_weight: byWeight, amount: null };
             this.notify(`${product.name} añadido al ticket.`, 'success');
             if (byWeight) this.focusWeight(product.id);
         },
@@ -739,6 +769,41 @@ function posOffline() {
                 this.notify(`Stock insuficiente de ${line.name}: disponible ${formatQuantity(line.stock, line.by_weight)}.`);
             }
             line.quantity = value;
+            line.amount = null;
+        },
+
+        /** Weight of a loose food line typed in kg off the scale: "1,250" is 1250 g. */
+        setWeight(productId, kilos) {
+            if (! this.cart[productId]) return;
+            const grams = gramsFromWeighedKilos(kilos);
+            if (grams === null || grams <= 0) {
+                this.notify('Ingresá el peso en kg, por ejemplo 1,250.');
+                return;
+            }
+            this.setQuantity(productId, grams);
+        },
+
+        /** Final price of a loose food line: the grams follow from the price per kg. Empty goes back to the weight. */
+        setAmount(productId, amount) {
+            const line = this.cart[productId];
+            if (! line || ! line.by_weight) return;
+            if (String(amount ?? '').trim() === '') {
+                line.amount = null;
+                return;
+            }
+            const parsed = parseAmount(amount);
+            const value = parsed === null ? null : Math.round(parsed * 100) / 100;
+            const grams = value === null ? 0 : gramsForAmount(value, line.price);
+            if (value === null || value <= 0 || grams <= 0) {
+                this.notify('Ingresá un importe mayor a cero.');
+                return;
+            }
+            if (grams > line.stock) {
+                this.notify(`Stock insuficiente de ${line.name}: ${money(value)} son ${formatQuantity(grams, true)} y hay ${formatQuantity(line.stock, true)}.`);
+                return;
+            }
+            line.quantity = grams;
+            line.amount = value;
         },
 
         remove(productId) {
@@ -777,7 +842,7 @@ function posOffline() {
                 producer_id: this.producerId,
                 voucher_number: voucher,
                 provisional_number: voucher ? null : nextProvisional(this.snapshot.terminal.id),
-                items: this.lines.map((line) => ({ product_id: line.product_id, quantity: line.quantity, unit_price: line.price, name: line.name, by_weight: Boolean(line.by_weight) })),
+                items: this.lines.map((line) => ({ product_id: line.product_id, quantity: line.quantity, unit_price: line.price, amount: line.amount ?? null, name: line.name, by_weight: Boolean(line.by_weight) })),
                 total: this.total,
             };
 
@@ -804,6 +869,9 @@ function posOffline() {
 
         money,
         lineTotal,
+        cartLineTotal,
+        kilosForInput,
+        amountForInput,
         formatQuantity,
     };
 }

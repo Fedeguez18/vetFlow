@@ -8,6 +8,7 @@ use App\Models\Producer;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Support\Pricing;
+use App\Support\Quantity;
 use Exception;
 use Illuminate\Support\Facades\DB;
 
@@ -27,8 +28,10 @@ class CheckoutService
      *
      * Quantities are units, or grams for products sold by weight (their price is per kg).
      * "fees" are honorarios lines: the work described at the mostrador and its price, without product nor stock.
+     * A weight line may bring the "amount" the cashier typed ($1000 of loose food): it becomes the subtotal when
+     * it matches the grams, so the ticket says exactly what the customer asked for.
      *
-     * @param  array<int, array{product_id: int, quantity: int}>  $cartItems
+     * @param  array<int, array{product_id: int, quantity: int, amount?: float|int|string|null}>  $cartItems
      * @param  array{type: string, producer_id?: int|null, payment_method?: string|null, voucher_number?: string|null, pos_terminal?: PosTerminal|null, user_id?: int|null, cash_session_id?: int|null, allow_over_limit?: bool, fees?: list<array{description: string, amount: float|int|string}>}  $checkoutData
      *
      * @throws CreditLimitException
@@ -48,13 +51,14 @@ class CheckoutService
         }
 
         $quantities = $this->groupQuantities($cartItems);
+        $amounts = $this->typedAmounts($cartItems);
         $fees = $this->feeItems($checkoutData['fees'] ?? []);
 
         if ($quantities === [] && $fees === []) {
             throw new Exception('El carrito está vacío.');
         }
 
-        return DB::transaction(function () use ($quantities, $fees, $type, $producerId, $checkoutData) {
+        return DB::transaction(function () use ($quantities, $amounts, $fees, $type, $producerId, $checkoutData) {
             $producer = $type === 'remito'
                 ? Producer::query()->lockForUpdate()->findOrFail($producerId)
                 : null;
@@ -85,7 +89,7 @@ class CheckoutService
 
                 $products[$productId] = $product;
 
-                $subtotal = $product->lineTotal($qty);
+                $subtotal = $this->lineSubtotal($product, $qty, $amounts[$productId] ?? null);
                 $total += $subtotal;
 
                 $items[] = [
@@ -179,6 +183,49 @@ class CheckoutService
         ksort($quantities);
 
         return $quantities;
+    }
+
+    /**
+     * Amounts typed for weight lines, by product. A product repeated in several lines keeps a typed amount
+     * only when every one of its lines brings one.
+     *
+     * @param  array<int, array{product_id: int, quantity: int, amount?: float|int|string|null}>  $cartItems
+     * @return array<int, float>
+     */
+    protected function typedAmounts(array $cartItems): array
+    {
+        $amounts = [];
+
+        foreach ($cartItems as $item) {
+            $productId = (int) ($item['product_id'] ?? 0);
+            $amount = isset($item['amount']) && is_numeric($item['amount']) ? round((float) $item['amount'], 2) : null;
+
+            $amounts[$productId] = $amount === null || (array_key_exists($productId, $amounts) && $amounts[$productId] === null)
+                ? null
+                : ($amounts[$productId] ?? 0) + $amount;
+        }
+
+        return array_filter($amounts, fn (?float $amount) => $amount !== null);
+    }
+
+    /**
+     * Subtotal of a product line: the typed amount of a weight line when it matches the grams, otherwise the
+     * grams (or units) at the product price.
+     *
+     * @throws Exception
+     */
+    protected function lineSubtotal(Product $product, int $quantity, ?float $typedAmount): float
+    {
+        if ($typedAmount === null || ! $product->sold_by_weight) {
+            return $product->lineTotal($quantity);
+        }
+
+        if ($typedAmount <= 0 || ! Quantity::amountMatchesGrams($typedAmount, (float) $product->price, $quantity)) {
+            throw new Exception("El importe de {$product->name} no corresponde a {$product->formatQuantity($quantity)} a "
+                .Pricing::money($product->price).' el kg. Volvé a cargar el peso o el importe.');
+        }
+
+        return $typedAmount;
     }
 
     /**

@@ -40,6 +40,7 @@ class SyncOfflineSaleRequest extends FormRequest
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0', 'max:999999999'],
+            'items.*.amount' => ['nullable', 'numeric', 'gt:0', 'max:999999999'],
         ];
     }
 }

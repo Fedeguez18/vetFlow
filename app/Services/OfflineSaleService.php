@@ -108,7 +108,7 @@ class OfflineSaleService
      * number already used, a caja closed meanwhile) is recorded and flagged for administración.
      * Uploading the same sale twice returns the first one.
      *
-     * @param  array{uuid: string, sold_at: string, cash_session_id?: int|null, type: string, payment_method: string, producer_id?: int|null, voucher_number?: string|null, provisional_number?: string|null, items: list<array{product_id: int, quantity: int, unit_price: float|int|string}>}  $data
+     * @param  array{uuid: string, sold_at: string, cash_session_id?: int|null, type: string, payment_method: string, producer_id?: int|null, voucher_number?: string|null, provisional_number?: string|null, items: list<array{product_id: int, quantity: int, unit_price: float|int|string, amount?: float|int|string|null}>}  $data
      * @return array{status: string, voucher_number: string, needs_review: bool, notes: list<string>}
      */
     public function import(PosTerminal $terminal, array $data): array
@@ -163,13 +163,31 @@ class OfflineSaleService
         $lines = collect($data['items'])
             ->groupBy(fn (array $item) => (int) $item['product_id'])
             ->sortKeys()
-            ->map(fn ($group, int $productId) => [
-                'product' => Product::query()->lockForUpdate()->findOrFail($productId),
-                'quantity' => (int) $group->sum('quantity'),
-                'unit_price' => round((float) $group->first()['unit_price'], 2),
-            ]);
+            ->map(function ($group, int $productId) use (&$notes, &$review) {
+                $product = Product::query()->lockForUpdate()->findOrFail($productId);
+                $quantity = (int) $group->sum('quantity');
+                $unitPrice = round((float) $group->first()['unit_price'], 2);
+                $typedAmount = $product->sold_by_weight && $group->every(fn (array $item) => isset($item['amount']) && is_numeric($item['amount']))
+                    ? round((float) $group->sum('amount'), 2)
+                    : null;
 
-        $total = round($lines->sum(fn (array $line) => Quantity::lineTotal($line['unit_price'], $line['quantity'], $line['product']->sold_by_weight)), 2);
+                // The customer already paid the typed amount: it is kept, and administración checks it when it
+                // does not match the grams.
+                if ($typedAmount !== null && ! Quantity::amountMatchesGrams($typedAmount, $unitPrice, $quantity)) {
+                    $notes[] = "El importe cobrado de {$product->name} (".Pricing::money($typedAmount).") no corresponde a {$product->formatQuantity($quantity)} a "
+                        .Pricing::money($unitPrice).' el kg.';
+                    $review = true;
+                }
+
+                return [
+                    'product' => $product,
+                    'quantity' => $quantity,
+                    'unit_price' => $unitPrice,
+                    'subtotal' => $typedAmount ?? Quantity::lineTotal($unitPrice, $quantity, $product->sold_by_weight),
+                ];
+            });
+
+        $total = round($lines->sum('subtotal'), 2);
         $paid = $type === 'contado' ? $total : $this->checkout->creditToApply($producer, $total);
 
         if ($producer && $producer->exceedsCreditLimit($total)) {
@@ -202,7 +220,7 @@ class OfflineSaleService
             'quantity' => $line['quantity'],
             'sold_by_weight' => $line['product']->sold_by_weight,
             'unit_price' => $line['unit_price'],
-            'subtotal' => Quantity::lineTotal($line['unit_price'], $line['quantity'], $line['product']->sold_by_weight),
+            'subtotal' => $line['subtotal'],
         ])->values()->all());
 
         foreach ($lines as $line) {

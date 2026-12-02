@@ -82,6 +82,94 @@ class WeightSalesTest extends TestCase
         $this->assertSame(9750, $food->fresh()->stock);
     }
 
+    public function test_weighed_kilos_read_the_comma_or_a_lone_dot_as_decimals(): void
+    {
+        $this->assertSame(1250, Quantity::gramsFromWeighedKilos('1,250'));
+        $this->assertSame(1250, Quantity::gramsFromWeighedKilos('1.250'));
+        $this->assertSame(500, Quantity::gramsFromWeighedKilos('0,5 kg'));
+        $this->assertSame(12000, Quantity::gramsFromWeighedKilos('12'));
+        $this->assertNull(Quantity::gramsFromWeighedKilos('abc'));
+        $this->assertSame('1,250', Quantity::kilosForInput(1250));
+        $this->assertSame('0,350', Quantity::kilosForInput(350));
+    }
+
+    public function test_the_pos_takes_the_weight_typed_in_kilos_with_a_comma(): void
+    {
+        $this->openCashRegister();
+        $food = $this->looseFood(stockGrams: 10000, pricePerKg: 8000);
+
+        $component = Livewire::test(PosDesk::class)
+            ->call('addProduct', $food->id)
+            ->call('setWeight', $food->id, '1,250')
+            ->assertSet("cart.{$food->id}.quantity", 1250)
+            ->assertSeeHtml('value="1,250"');
+
+        $this->assertSame(10000.0, $component->get('total'));
+
+        $component->call('setWeight', $food->id, 'abc')->assertSet("cart.{$food->id}.quantity", 1250);
+    }
+
+    public function test_the_pos_charges_the_typed_final_price_and_works_out_the_grams(): void
+    {
+        $this->openCashRegister();
+        $food = $this->looseFood(stockGrams: 10000, pricePerKg: 3500);
+
+        $component = Livewire::test(PosDesk::class)
+            ->call('addProduct', $food->id)
+            ->call('setAmount', $food->id, '1.000')
+            ->assertSet("cart.{$food->id}.quantity", 286)
+            ->assertSet("cart.{$food->id}.amount", '1000');
+
+        $this->assertSame(1000.0, $component->get('total'));
+
+        $component->set('paymentMethod', 'efectivo')->call('confirmExactCash');
+
+        $item = Sale::sole()->saleItems->sole();
+        $this->assertSame('1000.00', Sale::sole()->total);
+        $this->assertSame('1000.00', $item->subtotal);
+        $this->assertSame(286, $item->quantity);
+        $this->assertSame(9714, $food->fresh()->stock);
+    }
+
+    public function test_typing_the_weight_again_drops_the_typed_price(): void
+    {
+        $this->openCashRegister();
+        $food = $this->looseFood(stockGrams: 10000, pricePerKg: 3500);
+
+        $component = Livewire::test(PosDesk::class)
+            ->call('addProduct', $food->id)
+            ->call('setAmount', $food->id, '1000')
+            ->call('setWeight', $food->id, '0,5')
+            ->assertSet("cart.{$food->id}.amount", null);
+
+        $this->assertSame(1750.0, $component->get('total'));
+    }
+
+    public function test_the_pos_refuses_a_final_price_above_the_stock(): void
+    {
+        $this->openCashRegister();
+        $food = $this->looseFood(stockGrams: 500, pricePerKg: 8000);
+
+        Livewire::test(PosDesk::class)
+            ->call('addProduct', $food->id)
+            ->call('setAmount', $food->id, '8000')
+            ->assertSet("cart.{$food->id}.quantity", 500)
+            ->assertSet("cart.{$food->id}.amount", null)
+            ->assertSet('alert', 'Stock insuficiente de Alimento suelto: $8.000 son 1 kg y hay 500 g.');
+    }
+
+    public function test_checkout_refuses_a_typed_amount_that_does_not_match_the_grams(): void
+    {
+        $food = $this->looseFood(stockGrams: 10000, pricePerKg: 8000);
+
+        $this->expectExceptionMessage('El importe de Alimento suelto no corresponde a 100 g');
+
+        app(CheckoutService::class)->execute(
+            [['product_id' => $food->id, 'quantity' => 100, 'amount' => 500]],
+            ['type' => 'contado', 'payment_method' => 'efectivo'],
+        );
+    }
+
     public function test_selling_loose_food_opens_a_closed_bag_and_lowers_its_stock(): void
     {
         $loose = $this->looseFood(stockGrams: 0, pricePerKg: 8000);
@@ -319,6 +407,38 @@ class WeightSalesTest extends TestCase
         $this->assertSame(4700, $food->fresh()->stock);
     }
 
+    public function test_an_offline_sale_of_loose_food_keeps_the_typed_final_price(): void
+    {
+        $this->withCredentials();
+        $cashSession = $this->openCashRegister();
+        $food = $this->looseFood(stockGrams: 5000, pricePerKg: 3500);
+
+        $this->postJson(route('pos.offline.sync'), $this->offlineSale($cashSession->id, [
+            ['product_id' => $food->id, 'quantity' => 286, 'unit_price' => 3500, 'amount' => 1000],
+        ]))->assertOk();
+
+        $sale = Sale::sole();
+        $this->assertStringNotContainsString('importe cobrado', (string) $sale->sync_notes);
+        $this->assertSame('1000.00', $sale->total);
+        $this->assertSame('1000.00', $sale->saleItems->sole()->subtotal);
+        $this->assertSame(4714, $food->fresh()->stock);
+    }
+
+    public function test_an_offline_typed_price_that_does_not_match_the_grams_is_kept_and_flagged(): void
+    {
+        $this->withCredentials();
+        $cashSession = $this->openCashRegister();
+        $food = $this->looseFood(stockGrams: 5000, pricePerKg: 8000);
+
+        $this->postJson(route('pos.offline.sync'), $this->offlineSale($cashSession->id, [
+            ['product_id' => $food->id, 'quantity' => 100, 'unit_price' => 8000, 'amount' => 500],
+        ]))->assertOk();
+
+        $sale = Sale::sole();
+        $this->assertSame('500.00', $sale->total);
+        $this->assertStringContainsString('El importe cobrado de Alimento suelto ($500) no corresponde a 100 g', $sale->sync_notes);
+    }
+
     public function test_the_dog_food_seeder_creates_bags_linked_to_loose_food_once(): void
     {
         $this->seed(DogFoodSeeder::class);
@@ -345,6 +465,25 @@ class WeightSalesTest extends TestCase
             'bulk_product_id' => $loose->id,
             'bag_weight_grams' => $kilos * 1000,
         ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $items
+     * @return array<string, mixed>
+     */
+    protected function offlineSale(int $cashSessionId, array $items): array
+    {
+        return [
+            'uuid' => (string) Str::uuid(),
+            'sold_at' => now()->subMinutes(5)->toIso8601String(),
+            'cash_session_id' => $cashSessionId,
+            'type' => 'contado',
+            'payment_method' => 'efectivo',
+            'producer_id' => null,
+            'voucher_number' => null,
+            'provisional_number' => null,
+            'items' => $items,
+        ];
     }
 
     protected function looseFood(int $stockGrams, float $pricePerKg = 5000): Product
