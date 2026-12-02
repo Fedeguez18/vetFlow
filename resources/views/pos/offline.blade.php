@@ -90,7 +90,10 @@
     {{-- Selling --}}
     <main
         x-show="state === 'selling'"
-        x-on:keydown.f2.window.prevent="$refs.scan.focus(); $refs.scan.select()"
+        x-on:keydown.f1.window.prevent="state === 'selling' && (paymentMethod = 'cuenta_corriente')"
+        x-on:keydown.f2.window.prevent="state === 'selling' && (paymentMethod = 'efectivo')"
+        x-on:keydown.f3.window.prevent="state === 'selling' && (paymentMethod = 'mercado_pago')"
+        x-on:keydown.f4.window.prevent="$refs.scan.focus(); $refs.scan.select()"
         x-on:keydown.f9.window.prevent="state === 'selling' && confirm()"
         class="flex flex-1 flex-col lg:flex-row"
     >
@@ -107,7 +110,7 @@
                         placeholder="Escaneá o escribí nombre / código…"
                         class="w-full rounded-[10px] border border-slate-200 bg-white py-3 pl-4 pr-28 text-base text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-[#0F2A26] focus:outline-none focus:ring-4 focus:ring-[#0F2A26]/10"
                     >
-                    <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-400">F2 SCAN</span>
+                    <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-400">F4 SCAN</span>
                 </div>
             </div>
 
@@ -252,14 +255,17 @@
                 </div>
 
                 <div class="grid grid-cols-2 gap-2">
-                    <template x-for="[key, label] in [['cuenta_corriente', 'Cta. Corriente'], ['efectivo', 'Efectivo'], ['mercado_pago', 'Mercado Pago']]" x-bind:key="key">
+                    <template x-for="[key, label, shortcut] in [['cuenta_corriente', 'Cta. Corriente', 'F1'], ['efectivo', 'Efectivo', 'F2'], ['mercado_pago', 'Mercado Pago', 'F3']]" x-bind:key="key">
                         <button
                             type="button"
                             x-on:click="paymentMethod = key"
-                            x-text="label"
-                            class="flex items-center justify-center rounded-[10px] border px-2 py-3 text-xs font-semibold transition-colors short:py-2"
+                            x-bind:title="`${label} (${shortcut})`"
+                            class="flex min-w-0 items-center justify-center gap-1 rounded-[10px] border px-2 py-3 text-xs font-semibold transition-colors short:py-2"
                             x-bind:class="[key === 'mercado_pago' ? 'col-span-2' : '', paymentMethod === key ? 'border-[#0F2A26] bg-[#0F2A26] text-white shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900']"
-                        ></button>
+                        >
+                            <span class="truncate" x-text="label"></span>
+                            <kbd class="shrink-0 rounded px-1 py-px font-sans text-[10px] font-semibold" x-bind:class="paymentMethod === key ? 'bg-white/15' : 'bg-slate-200 text-slate-500'" x-text="shortcut"></kbd>
+                        </button>
                     </template>
                 </div>
                 <p x-show="paymentMethod === 'mercado_pago'" class="text-xs text-slate-500">Confirmá el cobro en el celular antes de registrar la venta.</p>

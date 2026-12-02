@@ -4,9 +4,9 @@
     $money = fn ($amount) => Pricing::money($amount);
 
     $payButtons = [
-        'cuenta_corriente' => 'Cta. Corriente',
-        'efectivo' => 'Efectivo',
-        'mercado_pago' => 'Mercado Pago',
+        'cuenta_corriente' => ['label' => 'Cta. Corriente', 'key' => 'F1'],
+        'efectivo' => ['label' => 'Efectivo', 'key' => 'F2'],
+        'mercado_pago' => ['label' => 'Mercado Pago', 'key' => 'F3'],
     ];
 
     $onAccount = $paymentMethod === 'cuenta_corriente';
@@ -57,6 +57,10 @@
             frame.contentWindow.print();
             setTimeout(() => { frame.remove(); this.$refs.scan.focus(); }, 1000);
         },
+        pay(method) {
+            if (this.askPrint || this.$wire.showFeeModal || this.$wire.showCashModal || this.$wire.showCloseModal) return;
+            if (this.$wire.paymentMethod !== method) this.$wire.$set('paymentMethod', method);
+        },
         answerPrint(print) {
             this.askPrint = false;
             print ? this.$nextTick(() => requestAnimationFrame(() => this.printTicket())) : this.$nextTick(() => this.$refs.scan.focus());
@@ -68,7 +72,10 @@
     x-on:focus-scan.window="$nextTick(() => $refs.scan.focus())"
     x-on:scan-restore.window="if (! q) { q = $event.detail.code; $nextTick(() => $refs.scan.select()) }"
     x-on:print-ticket.window="printVoucher = $event.detail.voucher ?? ''; askPrint = true; $nextTick(() => $refs.printYes.focus())"
-    x-on:keydown.f2.window.prevent="askPrint || ($refs.scan.focus(), $refs.scan.select())"
+    x-on:keydown.f1.window.prevent="pay('cuenta_corriente')"
+    x-on:keydown.f2.window.prevent="pay('efectivo')"
+    x-on:keydown.f3.window.prevent="pay('mercado_pago')"
+    x-on:keydown.f4.window.prevent="askPrint || ($refs.scan.focus(), $refs.scan.select())"
     x-on:keydown.f9.window.prevent="askPrint || $wire.showFeeModal || $refs.confirm.disabled || $refs.confirm.click()"
     class="-mx-4 -my-6 flex flex-col bg-[#F4F6F5] sm:-mx-6 lg:h-[calc(100dvh_-_var(--pos-top,6.5rem))] lg:flex-row"
 >
@@ -91,7 +98,7 @@
                 >
                 <span class="pointer-events-none absolute right-3 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-400">
                     <span wire:loading wire:target="addByCode,addProduct" class="text-emerald-600">●</span>
-                    F2 SCAN
+                    F4 SCAN
                 </span>
             </div>
             <button
@@ -391,18 +398,24 @@
 
             {{-- Payment method as one segmented row. --}}
             <div class="grid grid-cols-3 gap-1 rounded-[10px] bg-slate-100 p-1">
-                @foreach ($payButtons as $key => $label)
+                @foreach ($payButtons as $key => $button)
                     <button
                         type="button"
                         wire:key="pay-{{ $key }}"
                         wire:click="$set('paymentMethod', '{{ $key }}')"
+                        title="{{ $button['label'] }} ({{ $button['key'] }})"
                         @class([
-                            'truncate rounded-lg px-1.5 py-2 text-xs font-semibold transition-colors short:py-1.5',
+                            'flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-xs font-semibold transition-colors short:py-1.5',
                             'bg-[#0F2A26] text-white shadow-sm' => $paymentMethod === $key,
                             'text-slate-600 hover:bg-white hover:text-slate-900' => $paymentMethod !== $key,
                         ])
                     >
-                        {{ $label }}
+                        <span class="truncate">{{ $button['label'] }}</span>
+                        <kbd @class([
+                            'shrink-0 rounded px-1 py-px font-sans text-[10px] font-semibold',
+                            'bg-white/15' => $paymentMethod === $key,
+                            'bg-slate-200 text-slate-500' => $paymentMethod !== $key,
+                        ])>{{ $button['key'] }}</kbd>
                     </button>
                 @endforeach
             </div>
