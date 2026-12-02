@@ -639,7 +639,7 @@
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
                         <label for="producer-cuit" class="{{ $label }}">CUIT</label>
-                        <input id="producer-cuit" type="text" inputmode="numeric" wire:model="form.cuit" autocomplete="off" placeholder="20-12345678-9" class="{{ $input }} font-mono">
+                        <input id="producer-cuit" type="text" inputmode="numeric" wire:model.live.blur="form.cuit" autocomplete="off" placeholder="20-12345678-9" class="{{ $input }} font-mono">
                         @error('form.cuit') <p class="mt-1 text-sm text-rose-600">{{ $message }}</p> @enderror
                     </div>
                     <div>
@@ -663,6 +663,15 @@
                         @error('form.discount_percent') <p class="mt-1 text-sm text-rose-600">{{ $message }}</p> @enderror
                     </div>
                 </div>
+
+                @php($sameCuitAccounts = $form->sameCuitAccounts())
+                @if ($sameCuitAccounts->isNotEmpty())
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                        Este CUIT ya está en {{ $sameCuitAccounts->count() === 1 ? 'otra cuenta' : 'otras cuentas' }}:
+                        <span class="font-semibold">{{ $sameCuitAccounts->map(fn ($account) => $account->name.($account->is_active ? '' : ' (dada de baja)'))->join(', ') }}</span>.
+                        Se puede repetir si es otra estancia del mismo titular.
+                    </div>
+                @endif
 
                 <div>
                     <label for="producer-credit-limit" class="{{ $label }}">Límite de crédito</label>

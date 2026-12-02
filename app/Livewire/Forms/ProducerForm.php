@@ -4,6 +4,7 @@ namespace App\Livewire\Forms;
 
 use App\Models\Producer;
 use App\Support\Pricing;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\Rule;
 use Livewire\Form;
 
@@ -56,7 +57,7 @@ class ProducerForm extends Form
         return [
             'name' => ['required', 'string', 'max:255', Rule::unique('producers', 'name')->ignore($this->producer?->id)],
             'business_name' => ['nullable', 'string', 'max:255'],
-            'cuit' => ['nullable', 'regex:/^\d{2}-\d{8}-\d$/', Rule::unique('producers', 'cuit')->ignore($this->producer?->id)],
+            'cuit' => ['nullable', 'regex:/^\d{2}-\d{8}-\d$/'],
             'phone' => ['nullable', 'string', 'max:30'],
             'iva_condition' => ['nullable', Rule::in(Producer::IVA_CONDITIONS)],
             'discount_percent' => ['required', 'numeric', 'min:0', 'max:100'],
@@ -73,7 +74,6 @@ class ProducerForm extends Form
             'name.required' => 'El nombre es obligatorio.',
             'name.unique' => 'Ya existe una cuenta con ese nombre.',
             'cuit.regex' => 'El CUIT tiene que tener 11 dígitos.',
-            'cuit.unique' => 'Ya existe una cuenta con ese CUIT.',
             'phone.max' => 'El teléfono no puede superar los 30 caracteres.',
             'iva_condition.in' => 'Elegí una condición de IVA válida.',
             'discount_percent.required' => 'Obligatorio.',
@@ -93,15 +93,45 @@ class ProducerForm extends Form
         $this->business_name = trim($this->business_name);
         $this->phone = trim($this->phone);
 
-        $digits = preg_replace('/\D/', '', $this->cuit);
-        $this->cuit = strlen($digits) === 11
-            ? substr($digits, 0, 2).'-'.substr($digits, 2, 8).'-'.substr($digits, 10)
-            : trim($this->cuit);
+        $this->cuit = self::formatCuit($this->cuit) ?? trim($this->cuit);
 
         foreach (['discount_percent', 'credit_limit'] as $field) {
             $value = Pricing::parse($this->{$field});
             $this->{$field} = $value === null ? trim($this->{$field}) : ProductForm::plain($value);
         }
+    }
+
+    /**
+     * "20284890294" or "20-28489029-4" as "20-28489029-4"; null when it does not have 11 digits.
+     */
+    public static function formatCuit(string $cuit): ?string
+    {
+        $digits = preg_replace('/\D/', '', $cuit);
+
+        return strlen($digits) === 11
+            ? substr($digits, 0, 2).'-'.substr($digits, 2, 8).'-'.substr($digits, 10)
+            : null;
+    }
+
+    /**
+     * Other accounts of the same titular: a CUIT can repeat (one account per estancia),
+     * so the form warns about them instead of rejecting it.
+     *
+     * @return Collection<int, Producer>
+     */
+    public function sameCuitAccounts(): Collection
+    {
+        $cuit = self::formatCuit($this->cuit);
+
+        if ($cuit === null) {
+            return new Collection;
+        }
+
+        return Producer::query()
+            ->where('cuit', $cuit)
+            ->when($this->producer, fn ($query) => $query->whereKeyNot($this->producer->id))
+            ->orderBy('name')
+            ->get(['id', 'name', 'is_active']);
     }
 
     /**

@@ -80,13 +80,44 @@ class ProducerAccountsTest extends TestCase
             ->set('form.discount_percent', '150')
             ->set('form.credit_limit', '-10')
             ->call('saveProducer')
-            ->assertHasErrors(['form.name' => 'unique', 'form.cuit' => 'unique', 'form.discount_percent' => 'max', 'form.credit_limit' => 'min'])
+            ->assertHasErrors(['form.name' => 'unique', 'form.discount_percent' => 'max', 'form.credit_limit' => 'min'])
+            ->assertHasNoErrors('form.cuit')
             ->set('form.cuit', '123')
             ->call('saveProducer')
             ->assertHasErrors(['form.cuit' => 'regex'])
             ->assertSet('showProducerModal', true);
 
         $this->assertSame(1, Producer::count());
+    }
+
+    public function test_one_cuit_can_have_several_accounts_and_the_form_warns_about_them(): void
+    {
+        Producer::factory()->create(['name' => 'Pérez - La Esperanza', 'cuit' => '20-28489029-4']);
+        Producer::factory()->create(['name' => 'Pérez - El Ombú', 'cuit' => '20-28489029-4', 'is_active' => false]);
+
+        Livewire::test(AccountsReceivable::class)
+            ->call('openCreateModal')
+            ->assertDontSee('Este CUIT ya está en')
+            ->set('form.name', 'Pérez - San Martín')
+            ->set('form.cuit', '20284890294')
+            ->assertSee('Este CUIT ya está en otras cuentas:')
+            ->assertSee('Pérez - El Ombú (dada de baja), Pérez - La Esperanza')
+            ->call('saveProducer')
+            ->assertHasNoErrors();
+
+        $this->assertSame(3, Producer::where('cuit', '20-28489029-4')->count());
+    }
+
+    public function test_editing_an_account_warns_only_about_the_other_accounts_with_its_cuit(): void
+    {
+        $producer = Producer::factory()->create(['name' => 'Pérez - La Esperanza', 'cuit' => '20-28489029-4']);
+        Producer::factory()->create(['name' => 'Pérez - El Ombú', 'cuit' => '20-28489029-4']);
+
+        Livewire::test(AccountsReceivable::class)
+            ->call('selectProducer', $producer->id)
+            ->call('openEditModal')
+            ->assertSee('Este CUIT ya está en otra cuenta:')
+            ->assertSeeHtml('<span class="font-semibold">Pérez - El Ombú</span>');
     }
 
     public function test_an_account_without_balance_is_given_a_baja_and_hidden(): void
