@@ -73,7 +73,7 @@
     class="-mx-4 -my-6 flex flex-col bg-[#F4F6F5] sm:-mx-6 lg:h-[calc(100dvh_-_var(--pos-top,6.5rem))] lg:flex-row"
 >
     {{-- Catalog --}}
-    <section class="min-w-0 flex-1 space-y-4 p-4 sm:p-6 lg:overflow-y-auto">
+    <section class="min-w-0 flex-1 space-y-4 p-4 sm:p-6 lg:overflow-y-auto short:space-y-3 short:sm:p-4">
         <div class="flex gap-2">
             <div class="relative flex-1">
                 <input
@@ -87,7 +87,7 @@
                     autofocus
                     autocomplete="off"
                     placeholder="Escaneá o escribí nombre / código…"
-                    class="w-full rounded-[10px] border border-slate-200 bg-white py-3 pl-4 pr-28 text-base text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-[#0F2A26] focus:outline-none focus:ring-4 focus:ring-[#0F2A26]/10"
+                    class="w-full rounded-[10px] border border-slate-200 bg-white py-3 pl-4 pr-28 text-base text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-[#0F2A26] focus:outline-none focus:ring-4 focus:ring-[#0F2A26]/10 short:py-2"
                 >
                 <span class="pointer-events-none absolute right-3 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-slate-400">
                     <span wire:loading wire:target="addByCode,addProduct" class="text-emerald-600">●</span>
@@ -97,7 +97,7 @@
             <button
                 type="button"
                 x-on:click="$wire.$set('search', q)"
-                class="flex h-12 shrink-0 items-center justify-center px-4 text-sm font-semibold rounded-[10px] bg-[#0F2A26] text-white shadow-sm hover:bg-[#1A3D37]"
+                class="flex h-12 shrink-0 items-center justify-center rounded-[10px] bg-[#0F2A26] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#1A3D37] short:h-10"
             >
                 Buscar
             </button>
@@ -129,7 +129,7 @@
                     wire:key="category-{{ $id ?: 'all' }}"
                     wire:click="$set('categoryId', {{ $id ?: 'null' }})"
                     @class([
-                        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors',
+                        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors short:py-1',
                         'border-[#0F2A26] bg-[#0F2A26] text-white' => $categoryId === ($id ?: null),
                         'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900' => $categoryId !== ($id ?: null),
                     ])
@@ -147,7 +147,7 @@
                     wire:key="fee-tile"
                     wire:click="openFeeModal"
                     @class([
-                        'relative flex flex-col rounded-[10px] border border-dashed bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md',
+                        'relative flex flex-col rounded-[10px] border border-dashed bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md short:p-3',
                         'border-[#0F2A26]/40 hover:border-[#0F2A26]' => $fees === [],
                         'border-emerald-400 ring-2 ring-emerald-400/30' => $fees !== [],
                     ])
@@ -160,7 +160,7 @@
                     </div>
                     <span class="mt-2.5 font-bold leading-snug text-slate-900">{{ $feeName }}</span>
                     <span class="mt-0.5 text-xs text-slate-400">Trabajo del veterinario: describilo y poné el precio</span>
-                    <div class="mt-auto flex items-end justify-between gap-2 pt-4">
+                    <div class="mt-auto flex items-end justify-between gap-2 pt-4 short:pt-2">
                         <span class="text-sm font-semibold text-[#0F2A26]">+ Cargar honorarios</span>
                         <span class="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">Sin stock</span>
                     </div>
@@ -180,7 +180,7 @@
                     wire:click="addProduct({{ $product->id }})"
                     @disabled($outOfStock)
                     @class([
-                        'relative flex flex-col rounded-[10px] border bg-white p-4 text-left shadow-sm transition',
+                        'relative flex flex-col rounded-[10px] border bg-white p-4 text-left shadow-sm transition short:p-3',
                         'border-slate-200 hover:-translate-y-0.5 hover:border-[#0F2A26]/30 hover:shadow-md' => ! $outOfStock && ! $inCart,
                         'border-emerald-400 ring-2 ring-emerald-400/30 hover:-translate-y-0.5 hover:shadow-md' => ! $outOfStock && $inCart,
                         'cursor-not-allowed border-rose-200 opacity-60' => $outOfStock,
@@ -192,15 +192,15 @@
                     <div class="flex items-start justify-between gap-2">
                         <span class="truncate rounded bg-[#0F2A26] px-1.5 py-0.5 text-[10px] font-semibold text-white">{{ $product->category?->name ?? 'General' }}</span>
                     </div>
-                    <span class="mt-2.5 font-bold leading-snug text-slate-900">{{ $product->name }}</span>
+                    <span class="mt-2.5 font-bold leading-snug text-slate-900 short:mt-1.5">{{ $product->name }}</span>
                     <span class="mt-0.5 text-xs text-slate-400">
                         {{ $product->description ?: ($product->barcode ? 'Cód. '.$product->barcode : ($product->sku ?? 'Sin código')) }}
                         @if (in_array($product->expiry_status, ['critical', 'expired']))
                             · <span class="font-semibold text-rose-600">{{ $product->expiry_status === 'expired' ? 'Lote vencido' : 'Vence pronto' }}</span>
                         @endif
                     </span>
-                    <div class="mt-auto flex items-end justify-between gap-2 pt-4">
-                        <span class="text-xl font-bold tabular-nums text-slate-900">{{ $money($product->price) }}@if ($product->sold_by_weight)<span class="text-sm font-semibold text-slate-500">/kg</span>@endif</span>
+                    <div class="mt-auto flex items-end justify-between gap-2 pt-4 short:pt-2">
+                        <span class="text-xl font-bold tabular-nums text-slate-900 short:text-lg">{{ $money($product->price) }}@if ($product->sold_by_weight)<span class="text-sm font-semibold text-slate-500">/kg</span>@endif</span>
                         <span @class([
                             'shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold',
                             'bg-emerald-100 text-emerald-700' => ! $outOfStock && ! $lowStock,
@@ -233,24 +233,22 @@
 
     {{-- Ticket panel --}}
     <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[30%] lg:min-w-[22rem] lg:border-l lg:border-t-0">
-        <div class="space-y-4 p-5 pb-4 short:space-y-3 short:p-4 short:pb-3">
-            <div class="flex items-start justify-between gap-3">
+        <div class="space-y-3 p-4 pb-3 short:space-y-2 short:px-4 short:py-2.5">
+            <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                    <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ticket de venta</span>
-                    <span class="block truncate text-2xl font-bold tracking-tight text-slate-900">#{{ $this->nextVoucher }}</span>
-                    @if ($this->lastSale)
-                        <button type="button" x-on:click="printTicket()" class="mt-0.5 text-xs font-medium text-teal-700 hover:text-teal-900">
+                    <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 short:hidden">Ticket de venta</span>
+                    <span class="block truncate text-2xl font-bold tracking-tight text-slate-900 short:text-lg">#{{ $this->nextVoucher }}</span>
+                </div>
+                @if ($this->lastSale)
+                    <div class="flex shrink-0 flex-col items-end gap-0.5 text-right">
+                        <button type="button" x-on:click="printTicket()" class="text-xs font-medium text-teal-700 hover:text-teal-900">
                             Reimprimir {{ $this->lastSale->voucher_number }}
                         </button>
                         @if ($this->lastSale->type === 'remito')
-                            <a href="{{ route('pos.remito-pdf', $this->lastSale) }}" target="_blank" rel="noopener" class="ml-2 mt-0.5 text-xs font-medium text-teal-700 hover:text-teal-900">Remito A4 (PDF)</a>
+                            <a href="{{ route('pos.remito-pdf', $this->lastSale) }}" target="_blank" rel="noopener" class="text-xs font-medium text-teal-700 hover:text-teal-900">Remito A4 (PDF)</a>
                         @endif
-                    @endif
-                </div>
-                <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-                    <span class="size-1.5 rounded-full bg-emerald-500"></span>
-                    Abierto
-                </span>
+                    </div>
+                @endif
             </div>
 
             {{-- Customer selector --}}
@@ -263,14 +261,14 @@
         </div>
 
         {{-- Lines --}}
-        <div class="flex items-center justify-between border-y border-slate-100 bg-slate-50/60 px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            <span>Productos</span>
+        <div class="flex items-center justify-between border-y border-slate-100 bg-slate-50/60 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <span>Productos @if (count($cart) + count($fees) > 0)<span class="ml-1 rounded-full bg-slate-200 px-1.5 py-px text-[10px] text-slate-600">{{ count($cart) + count($fees) }}</span>@endif</span>
             <span>Total</span>
         </div>
-        <div class="max-h-96 min-h-32 flex-1 overflow-y-auto px-5 lg:max-h-none short:min-h-24">
+        <div class="max-h-96 min-h-32 flex-1 overflow-y-auto px-4 lg:max-h-none short:min-h-24">
             @foreach ($cart as $line)
                 @php($byWeight = $line['by_weight'] ?? false)
-                <div wire:key="cart-{{ $line['product_id'] }}" class="flex items-center gap-3 border-b border-slate-100 py-3 last:border-b-0">
+                <div wire:key="cart-{{ $line['product_id'] }}" class="flex items-center gap-2.5 border-b border-slate-100 py-2.5 last:border-b-0 short:py-1.5">
                     <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-semibold text-slate-900" title="{{ $line['name'] }}">{{ $line['name'] }}</div>
                         <div class="text-[11px] tabular-nums text-slate-400">{{ $money($line['price']) }} {{ $byWeight ? 'el kg' : 'c/u' }}</div>
@@ -334,7 +332,7 @@
                 </div>
             @endforeach
             @foreach ($fees as $index => $fee)
-                <div wire:key="fee-{{ $index }}-{{ md5($fee['description'].$fee['price']) }}" class="flex items-center gap-3 border-b border-slate-100 py-3 last:border-b-0">
+                <div wire:key="fee-{{ $index }}-{{ md5($fee['description'].$fee['price']) }}" class="flex items-center gap-2.5 border-b border-slate-100 py-2.5 last:border-b-0 short:py-1.5">
                     <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-semibold text-slate-900" title="{{ $fee['description'] }}">{{ $fee['description'] }}</div>
                     </div>
@@ -343,12 +341,12 @@
                 </div>
             @endforeach
             @if ($empty)
-                <div class="py-12 text-center text-sm text-slate-400">Escaneá o tocá un producto para empezar la venta.</div>
+                <div class="py-12 text-center text-sm text-slate-400 short:py-6">Escaneá o tocá un producto para empezar la venta.</div>
             @endif
         </div>
 
         {{-- Totals, payment and confirm --}}
-        <div class="shrink-0 space-y-3 border-t border-slate-200 p-5 short:space-y-2 short:p-4">
+        <div class="shrink-0 space-y-3 border-t border-slate-200 p-4 short:space-y-2 short:px-4 short:py-2.5">
             @if ($onAccount)
                 <div class="flex items-center justify-between gap-2 rounded-[10px] border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-[#0F2A26]">
                     <span>
@@ -386,29 +384,22 @@
                 @endif
             @endif
 
-            {{-- Same amount as the total (no discounts yet): the first thing to go on a short screen. --}}
-            <div class="space-y-1 text-sm short:hidden">
-                <div class="flex justify-between text-slate-500">
-                    <span>Subtotal</span>
-                    <span class="tabular-nums">{{ $money($total) }}</span>
-                </div>
-            </div>
-            <div class="flex items-baseline justify-between border-t border-slate-100 pt-2 short:border-t-0 short:pt-0">
+            <div class="flex items-baseline justify-between">
                 <span class="font-semibold text-slate-700">{{ $onAccount ? 'Total Remito' : 'Total' }}</span>
-                <span class="text-3xl font-bold tabular-nums tracking-tight text-slate-900">{{ $money($total) }}</span>
+                <span class="text-3xl font-bold tabular-nums tracking-tight text-slate-900 short:text-2xl">{{ $money($total) }}</span>
             </div>
 
-            <div class="grid grid-cols-2 gap-2">
+            {{-- Payment method as one segmented row. --}}
+            <div class="grid grid-cols-3 gap-1 rounded-[10px] bg-slate-100 p-1">
                 @foreach ($payButtons as $key => $label)
                     <button
                         type="button"
                         wire:key="pay-{{ $key }}"
                         wire:click="$set('paymentMethod', '{{ $key }}')"
                         @class([
-                            'flex flex-col items-center justify-center gap-1 rounded-[10px] border px-2 py-3 text-xs font-semibold transition-colors short:py-2',
-                            'col-span-2' => $key === 'mercado_pago',
-                            'border-[#0F2A26] bg-[#0F2A26] text-white shadow-sm' => $paymentMethod === $key,
-                            'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900' => $paymentMethod !== $key,
+                            'truncate rounded-lg px-1.5 py-2 text-xs font-semibold transition-colors short:py-1.5',
+                            'bg-[#0F2A26] text-white shadow-sm' => $paymentMethod === $key,
+                            'text-slate-600 hover:bg-white hover:text-slate-900' => $paymentMethod !== $key,
                         ])
                     >
                         {{ $label }}
@@ -416,8 +407,9 @@
                 @endforeach
             </div>
 
+            {{-- On a short screen the amount received is asked in the "Cobro en efectivo" window on confirm. --}}
             @if ($paymentMethod === 'efectivo')
-                <div>
+                <div class="short:hidden">
                     <div class="relative">
                         <span @class(['pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-semibold', 'text-rose-500' => $receivedInvalid, 'text-slate-400' => ! $receivedInvalid])>$</span>
                         <input
@@ -453,9 +445,13 @@
                     wire:click="clearCart"
                     wire:confirm="¿Vaciar el ticket?"
                     @disabled($empty)
-                    class="flex h-14 shrink-0 items-center justify-center px-4 text-sm font-semibold rounded-[10px] border border-slate-200 text-slate-500 hover:border-rose-300 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 short:h-12"
+                    title="Vaciar el ticket"
+                    class="flex h-14 shrink-0 items-center justify-center rounded-[10px] border border-slate-200 px-4 text-sm font-semibold text-slate-500 hover:border-rose-300 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40 short:h-11 short:px-3"
                 >
-                    Vaciar
+                    <span class="short:hidden">Vaciar</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="hidden size-5 short:block">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
+                    </svg>
                 </button>
                 <button
                     type="button"
@@ -464,12 +460,12 @@
                     wire:loading.attr="disabled"
                     wire:target="confirm"
                     @disabled($empty || $receivedInvalid || ($onAccount && ! $producer))
-                    class="flex h-14 flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#0F2A26] px-4 font-bold text-white shadow-md transition hover:bg-[#1A3D37] disabled:cursor-not-allowed disabled:opacity-40 short:h-12"
+                    class="flex h-14 min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] bg-[#0F2A26] px-4 font-bold text-white shadow-md transition hover:bg-[#1A3D37] disabled:cursor-not-allowed disabled:opacity-40 short:h-11"
                 >
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5 shrink-0 short:hidden">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.375c0-.621-.504-1.125-1.125-1.125h-8.25c-.621 0-1.125.504-1.125 1.125v3.659M18 10.5h.008v.008H18V10.5Zm-3 0h.008v.008H15V10.5Z" />
                     </svg>
-                    <span wire:loading.remove wire:target="confirm">Confirmar e Imprimir Ticket</span>
+                    <span wire:loading.remove wire:target="confirm" class="truncate">Confirmar <span class="short:hidden">e Imprimir Ticket</span><span class="hidden short:inline">venta</span></span>
                     <span wire:loading wire:target="confirm">Procesando…</span>
                     <kbd class="rounded bg-white/15 px-1.5 py-0.5 font-sans text-[11px] font-semibold">F9</kbd>
                 </button>

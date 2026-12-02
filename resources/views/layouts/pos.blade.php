@@ -19,10 +19,10 @@
 
     {{-- Terminal Mostrador (PC 1): sin navegación hacia el ERP. --}}
     <header class="sticky top-0 z-40 border-b border-slate-200 bg-white">
-        <div class="flex min-h-14 w-full items-center justify-between gap-4 px-4 py-2 sm:px-6">
+        <div class="flex min-h-14 w-full items-center justify-between gap-4 px-4 py-2 sm:px-6 short:min-h-11 short:py-1">
             <div class="flex items-center gap-3">
                 <span class="flex items-center gap-2">
-                    <x-logo-mark class="size-8" />
+                    <x-logo-mark class="size-8 short:size-7" />
                     <span class="text-lg font-bold tracking-tight text-slate-900">vete<span class="text-emerald-600">Flow</span></span>
                 </span>
 

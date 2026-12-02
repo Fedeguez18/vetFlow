@@ -7,12 +7,12 @@
         type="button"
         x-on:click="open = ! open; if (open) $nextTick(() => $refs.customerSearch.focus())"
         @class([
-            'flex w-full items-center gap-3 rounded-[10px] border p-3 text-left transition-colors hover:bg-slate-50',
+            'flex w-full items-center gap-3 rounded-[10px] border p-3 text-left transition-colors hover:bg-slate-50 short:gap-2.5 short:px-2.5 short:py-1.5',
             'border-amber-400 bg-amber-50/50' => $onAccount && ! $producer,
             'border-slate-200' => ! ($onAccount && ! $producer),
         ])
     >
-        <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#0F2A26]/10 text-sm font-bold text-[#0F2A26]">
+        <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#0F2A26]/10 text-sm font-bold text-[#0F2A26] short:size-8 short:text-xs">
             @if ($producer)
                 {{ Str::upper(Str::substr($producer->name, 0, 1)) }}
             @else
