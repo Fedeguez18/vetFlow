@@ -13,12 +13,14 @@ use Illuminate\Support\Facades\DB;
  * carries it is revalued: only its pending part, because what was already paid was paid at the old price.
  * A remito of $ 1.000 with $ 500 paid whose goods go up 20% owes $ 600, not $ 700. Each line change is
  * recorded as a RemitoPriceUpdate and added to the remito total and to the producer's balance.
+ * Only increases are applied: a price drop leaves the remito at what it already owes, and a later rise is
+ * applied only once it goes above the price the line already carries.
  */
 class RemitoRepricingService
 {
     /**
-     * Bring the unpaid remitos that carry the product to its current price. Lines already at that price
-     * are left alone, so running it twice changes nothing.
+     * Raise the unpaid remitos that carry the product to its current price. Lines already at that price
+     * or above are left alone, so running it twice changes nothing.
      *
      * @return int remitos updated
      */
@@ -83,12 +85,12 @@ class RemitoRepricingService
     /**
      * Move the remito's pending debt by the change in value of its goods and record each line's update.
      *
-     * @return int|null cents added to the debt (negative when the price went down), null when nothing changed.
+     * @return int|null cents added to the debt, null when nothing changed.
      */
     protected function reprice(Sale $sale, int $productId, float $price, ?int $userId): ?int
     {
         $changed = $sale->saleItems->filter(
-            fn (SaleItem $item) => (int) $item->product_id === $productId && round($item->currentPrice(), 2) !== $price
+            fn (SaleItem $item) => (int) $item->product_id === $productId && $price > round($item->currentPrice(), 2)
         );
 
         $totalCents = $this->cents($sale->total);
@@ -103,13 +105,6 @@ class RemitoRepricingService
         $amounts = $changed->map(
             fn (SaleItem $item) => (int) round($pendingCents * ($item->valueAt($price) - $item->valueAt($item->currentPrice())) / $value)
         );
-
-        // Rounding never takes the debt below zero: the remito can be revalued down to settled, no further.
-        $excess = -$pendingCents - $amounts->sum();
-
-        if ($excess > 0) {
-            $amounts[$amounts->keys()->last()] += $excess;
-        }
 
         foreach ($changed as $key => $item) {
             $sale->priceUpdates()->create([

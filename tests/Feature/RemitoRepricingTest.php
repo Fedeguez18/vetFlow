@@ -96,28 +96,44 @@ class RemitoRepricingTest extends TestCase
         $this->assertSame(0, RemitoPriceUpdate::count());
     }
 
-    public function test_a_price_drop_lowers_the_debt(): void
+    public function test_a_price_drop_leaves_the_remito_as_it_was(): void
     {
         $sale = $this->remito([$this->vaccine->id => 4]);
 
         $this->changePrice($this->vaccine, 75);
 
-        $this->assertSame('300.00', $sale->fresh()->total);
-        $this->assertSame('300.00', $this->producer->fresh()->balance);
-        $this->assertSame('-100.00', RemitoPriceUpdate::sole()->amount);
+        $this->assertSame('400.00', $sale->fresh()->total);
+        $this->assertSame('400.00', $this->producer->fresh()->balance);
+        $this->assertSame(0, RemitoPriceUpdate::count());
     }
 
-    public function test_successive_changes_chain_and_a_repeated_sync_changes_nothing(): void
+    public function test_after_a_drop_a_rise_applies_only_above_the_price_already_charged(): void
+    {
+        $sale = $this->remito([$this->vaccine->id => 2]);
+
+        $this->changePrice($this->vaccine, 80);
+        $this->changePrice($this->vaccine, 90);
+        $this->assertSame('200.00', $sale->fresh()->total);
+
+        $this->changePrice($this->vaccine, 110);
+
+        $this->assertSame('220.00', $sale->fresh()->total);
+        $this->assertSame('220.00', $this->producer->fresh()->balance);
+        $this->assertSame(['100.00', '110.00'], [RemitoPriceUpdate::sole()->previous_price, RemitoPriceUpdate::sole()->new_price]);
+    }
+
+    public function test_successive_rises_chain_and_a_repeated_sync_changes_nothing(): void
     {
         $sale = $this->remito([$this->vaccine->id => 2]);
 
         $this->changePrice($this->vaccine, 150);
         $this->changePrice($this->vaccine, 130);
+        $this->changePrice($this->vaccine, 170);
         app(RemitoRepricingService::class)->syncProduct($this->vaccine->id);
 
-        $this->assertSame('260.00', $sale->fresh()->total);
-        $this->assertSame('260.00', $this->producer->fresh()->balance);
-        $this->assertSame([['100.00', '150.00'], ['150.00', '130.00']], RemitoPriceUpdate::orderBy('id')->get()->map(fn ($update) => [$update->previous_price, $update->new_price])->all());
+        $this->assertSame('340.00', $sale->fresh()->total);
+        $this->assertSame('340.00', $this->producer->fresh()->balance);
+        $this->assertSame([['100.00', '150.00'], ['150.00', '170.00']], RemitoPriceUpdate::orderBy('id')->get()->map(fn ($update) => [$update->previous_price, $update->new_price])->all());
     }
 
     public function test_a_new_cost_on_restock_also_updates_the_remitos(): void
