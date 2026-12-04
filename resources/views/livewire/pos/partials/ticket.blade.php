@@ -19,6 +19,11 @@
         <div>{{ $item->name() }}</div>
         <div class="row muted"><span>{{ $item->formattedQuantity() }} x {{ $item->formattedUnitPrice() }}</span><span>{{ Pricing::money($item->subtotal) }}</span></div>
     @endforeach
+    @php($priceUpdates = round((float) $sale->total - $sale->originalTotal(), 2))
+    @if ($priceUpdates != 0)
+        <div>Actualización de precios</div>
+        <div class="row muted"><span>Saldo impago a precio vigente</span><span>{{ $priceUpdates < 0 ? '-' : '' }}{{ Pricing::money(abs($priceUpdates)) }}</span></div>
+    @endif
     <hr>
     <div class="row total"><span>TOTAL</span><span>{{ Pricing::money($sale->total) }}</span></div>
     @if ($sale->type === 'remito')

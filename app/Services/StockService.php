@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\DB;
 
 class StockService
 {
+    public function __construct(protected RemitoRepricingService $repricing) {}
+
     /**
      * Adjustment reasons; the ones that take units out for good are recorded as "egreso".
      */
@@ -369,8 +371,15 @@ class StockService
         return $remaining;
     }
 
+    /**
+     * Record the product's current price and, once the change is committed, bring the unpaid remitos that
+     * carry it to that price. The revaluation runs after the commit so it takes the producer locks on its
+     * own, in the same order as payments and checkouts.
+     */
     public function recordPrice(Product $product, ?int $userId = null): PriceHistory
     {
+        DB::afterCommit(fn () => $this->repricing->syncProduct($product->id, $userId));
+
         return $product->priceHistories()->create([
             'cost_price' => $product->cost_price,
             'markup_percent' => $product->markup_percent,

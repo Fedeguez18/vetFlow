@@ -201,7 +201,8 @@ class CashSessionService
 
         $totals = Sale::query()
             ->whereIn('cash_session_id', $sessions->modelKeys())
-            ->selectRaw("cash_session_id, case when type = 'remito' then 'cuenta_corriente' else payment_method end as method, sum(total) as amount, count(*) as sales")
+            // Each sale at what it was worth that day: later price updates of unpaid remitos are left out.
+            ->selectRaw("cash_session_id, case when type = 'remito' then 'cuenta_corriente' else payment_method end as method, sum(total - coalesce((select sum(amount) from remito_price_updates where remito_price_updates.sale_id = sales.id), 0)) as amount, count(*) as sales")
             ->groupBy('cash_session_id', 'method')
             ->get()
             ->groupBy('cash_session_id');

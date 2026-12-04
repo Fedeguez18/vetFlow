@@ -78,6 +78,28 @@ class Sale extends Model
     }
 
     /**
+     * Price updates applied to this remito while it was unpaid.
+     *
+     * @return HasMany<RemitoPriceUpdate, $this>
+     */
+    public function priceUpdates(): HasMany
+    {
+        return $this->hasMany(RemitoPriceUpdate::class);
+    }
+
+    /**
+     * What the remito was worth when it was issued: the total without the later price updates.
+     */
+    public function originalTotal(): float
+    {
+        $updates = array_key_exists('price_updates_sum_amount', $this->getAttributes())
+            ? $this->getAttribute('price_updates_sum_amount')
+            : $this->priceUpdates->sum('amount');
+
+        return round((float) $this->total - (float) $updates, 2);
+    }
+
+    /**
      * Get the user who made the sale.
      *
      * @return BelongsTo<User, $this>

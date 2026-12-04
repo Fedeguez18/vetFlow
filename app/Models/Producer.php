@@ -142,4 +142,14 @@ class Producer extends Model
     {
         return $this->hasMany(CreditNote::class);
     }
+
+    /**
+     * Price updates applied to the producer's unpaid remitos.
+     *
+     * @return HasMany<RemitoPriceUpdate, $this>
+     */
+    public function remitoPriceUpdates(): HasMany
+    {
+        return $this->hasMany(RemitoPriceUpdate::class);
+    }
 }

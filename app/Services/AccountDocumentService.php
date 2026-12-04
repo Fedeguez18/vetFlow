@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Payment;
 use App\Models\Producer;
+use App\Models\RemitoPriceUpdate;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Support\AmountInWords;
@@ -29,7 +30,7 @@ class AccountDocumentService
      */
     public function remito(Sale $sale): array
     {
-        $sale->loadMissing(['saleItems.product', 'producer']);
+        $sale->loadMissing(['saleItems.product', 'priceUpdates.saleItem.product', 'producer']);
 
         $lines = $this->lines(collect([$sale]));
 
@@ -99,7 +100,7 @@ class AccountDocumentService
     public function remitosDetail(Producer $producer, ?CarbonImmutable $from = null, ?CarbonImmutable $to = null): array
     {
         $remitos = $producer->sales()
-            ->with('saleItems.product')
+            ->with(['saleItems.product', 'priceUpdates.saleItem.product'])
             ->where('type', 'remito')
             ->when($from, fn ($query) => $query->where('created_at', '>=', $from->startOfDay()))
             ->when($to, fn ($query) => $query->where('created_at', '<=', $to->endOfDay()))
@@ -133,14 +134,51 @@ class AccountDocumentService
 
     /**
      * One printable line per sale item: code, date, detail, quantity, net unit price and net subtotal.
-     * Items sold by weight print their quantity in kg next to the price per kg.
+     * Items sold by weight print their quantity in kg next to the price per kg. Below them, one line per
+     * price update of the unpaid part, so the lines add up to the current total of the remito.
      *
      * @param  Collection<int, Sale>  $sales
-     * @return Collection<int, array{code: string, date: string, voucher: string, detail: string, quantity: int|float, unit: string, vat: float, price: float, subtotal: float, gross: float}>
+     * @return Collection<int, array{code: string, date: string, voucher: string, detail: string, quantity: int|float|null, unit: string, vat: float, price: float|null, subtotal: float, gross: float}>
      */
     protected function lines(Collection $sales): Collection
     {
-        return $sales->flatMap(fn (Sale $sale) => $sale->saleItems->map(function (SaleItem $item) use ($sale) {
+        return $sales->flatMap(fn (Sale $sale) => $this->itemLines($sale)->concat($this->priceUpdateLines($sale)))->values();
+    }
+
+    /**
+     * "Act. precio Flok x 500 cc ($ 1.000 → $ 1.200)": prices and amount net of VAT, like the item lines.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function priceUpdateLines(Sale $sale): Collection
+    {
+        return $sale->priceUpdates->sortBy('id')->map(function (RemitoPriceUpdate $update) use ($sale) {
+            $item = $update->saleItem;
+            $vat = (float) ($item->product?->vat_percent ?? 0);
+            $net = fn (mixed $amount) => round((float) $amount / (1 + $vat / 100), 2);
+            $perKg = $item->sold_by_weight ? '/kg' : '';
+
+            return [
+                'code' => (string) ($item->product?->sku ?? $item->product_id),
+                'date' => $update->created_at->format('d/m/Y'),
+                'voucher' => $sale->voucher_number,
+                'detail' => 'Act. precio '.$item->name().' ('.Pricing::money($net($update->previous_price)).$perKg.' → '.Pricing::money($net($update->new_price)).$perKg.')',
+                'quantity' => null,
+                'unit' => '',
+                'vat' => $vat,
+                'price' => null,
+                'subtotal' => $net($update->amount),
+                'gross' => (float) $update->amount,
+            ];
+        })->values();
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    protected function itemLines(Sale $sale): Collection
+    {
+        return $sale->saleItems->map(function (SaleItem $item) use ($sale) {
             $vat = (float) ($item->product?->vat_percent ?? 0);
             // The line subtotal is quantity x the rounded net price, so every printed line adds up
             // exactly; the total with VAT is always the real amount of the remito.
@@ -159,7 +197,7 @@ class AccountDocumentService
                 'subtotal' => round($price * $quantity, 2),
                 'gross' => (float) $item->subtotal,
             ];
-        }))->values();
+        });
     }
 
     /**

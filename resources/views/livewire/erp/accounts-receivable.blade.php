@@ -289,7 +289,7 @@
             {{-- Statement: Debe / Haber / Saldo --}}
             @php
                 $statement = $this->statement;
-                $kinds = ['remito' => 'Remito', 'pago' => 'Pago', 'nota_credito' => 'Nota de crédito'];
+                $kinds = ['remito' => 'Remito', 'pago' => 'Pago', 'nota_credito' => 'Nota de crédito', 'actualizacion' => 'Actualización de precio'];
                 $signed = fn (float $balance) => $balance < 0 ? $money(-$balance).' a favor' : $money($balance);
             @endphp
             <div class="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -338,8 +338,8 @@
                             <tr wire:key="movement-{{ $row['key'] }}">
                                 <td class="whitespace-nowrap px-4 py-2.5 text-slate-700">{{ $row['time']->format('d/m/Y H:i') }}</td>
                                 <td class="whitespace-nowrap px-4 py-2.5">
-                                    @if ($row['kind'] === 'remito')
-                                        <a href="{{ route('erp.remitos.pdf', $row['id']) }}" target="_blank" rel="noopener" title="Ver remito en PDF" class="font-mono font-medium text-slate-800 underline decoration-slate-300 underline-offset-2 hover:text-teal-700">{{ $row['voucher'] }}</a>
+                                    @if ($row['kind'] === 'remito' || $row['kind'] === 'actualizacion')
+                                        <a href="{{ route('erp.remitos.pdf', $row['sale_id'] ?? $row['id']) }}" target="_blank" rel="noopener" title="Ver remito en PDF" class="font-mono font-medium text-slate-800 underline decoration-slate-300 underline-offset-2 hover:text-teal-700">{{ $row['voucher'] }}</a>
                                     @elseif ($row['kind'] === 'pago')
                                         <a href="{{ route('erp.payments.receipt-pdf', $row['id']) }}" target="_blank" rel="noopener" title="Ver recibo en PDF" class="font-mono font-medium text-slate-800 underline decoration-slate-300 underline-offset-2 hover:text-teal-700">{{ $row['voucher'] }}</a>
                                     @else
@@ -352,7 +352,7 @@
                                 <td class="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-emerald-700">{{ $row['credit'] > 0 ? $money($row['credit']) : '' }}</td>
                                 <td class="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-slate-800">{{ $signed($row['balance']) }}</td>
                                 <td class="whitespace-nowrap px-4 py-2.5 text-right">
-                                    @if ($row['kind'] !== 'nota_credito')
+                                    @if ($row['kind'] === 'remito' || $row['kind'] === 'pago')
                                         <a
                                             href="{{ $row['kind'] === 'remito' ? route('erp.remitos.pdf', $row['id']) : route('erp.payments.receipt-pdf', $row['id']) }}"
                                             target="_blank"

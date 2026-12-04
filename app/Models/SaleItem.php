@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['sale_id', 'product_id', 'description', 'quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
 class SaleItem extends Model
@@ -80,6 +81,37 @@ class SaleItem extends Model
     public function sale(): BelongsTo
     {
         return $this->belongsTo(Sale::class);
+    }
+
+    /**
+     * Price updates of this line while its remito was unpaid.
+     *
+     * @return HasMany<RemitoPriceUpdate, $this>
+     */
+    public function priceUpdates(): HasMany
+    {
+        return $this->hasMany(RemitoPriceUpdate::class);
+    }
+
+    /**
+     * The price the line is valued at today: the last price update, or the sale price.
+     */
+    public function currentPrice(): float
+    {
+        $last = $this->priceUpdates->sortBy('id')->last();
+
+        return (float) ($last?->new_price ?? $this->unit_price);
+    }
+
+    /**
+     * Value of the whole line at the given unit price, keeping the proportion of the sale (an amount
+     * typed for a weight line follows the price per kg the same way).
+     */
+    public function valueAt(float $price): float
+    {
+        return (float) $this->unit_price > 0
+            ? (float) $this->subtotal * $price / (float) $this->unit_price
+            : (float) $this->subtotal;
     }
 
     /**

@@ -53,7 +53,7 @@ class CashAuditService
     {
         $range = [$from->startOfDay(), ($to ?? $from)->endOfDay()];
 
-        $sales = Sale::query()->with(['producer', 'user', 'saleItems.product:id,name'])->whereBetween('created_at', $range)->get()
+        $sales = Sale::query()->with(['producer', 'user', 'saleItems.product:id,name'])->withSum('priceUpdates', 'amount')->whereBetween('created_at', $range)->get()
             ->map(fn (Sale $sale) => [
                 'key' => "sale-{$sale->id}",
                 'id' => $sale->id,
@@ -65,7 +65,8 @@ class CashAuditService
                     ->all(),
                 'client' => $sale->producer?->name ?? 'Consumidor final',
                 'method' => $sale->type === 'remito' ? 'cuenta_corriente' : $sale->payment_method,
-                'amount' => (float) $sale->total,
+                // What was sold that day: later price updates of an unpaid remito don't change the audit.
+                'amount' => $sale->originalTotal(),
                 'collected' => $sale->type === 'remito' ? 0.0 : (float) $sale->total,
                 'user' => $sale->user?->name,
                 'user_role' => $sale->user?->role,

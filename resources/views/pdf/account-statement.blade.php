@@ -3,7 +3,7 @@
 @php
     $money = fn ($amount) => Pricing::moneyWithCents($amount);
     $signed = fn (float $balance) => $balance < 0 ? $money(-$balance).' a favor' : $money($balance);
-    $vouchers = ['remito' => 'Remito', 'pago' => 'Recibo', 'nota_credito' => 'Nota de crédito'];
+    $vouchers = ['remito' => 'Remito', 'pago' => 'Recibo', 'nota_credito' => 'Nota de crédito', 'actualizacion' => 'Act. precio remito'];
     $period = match (true) {
         $from && $to => 'Del '.$from->format('d/m/Y').' al '.$to->format('d/m/Y'),
         (bool) $from => 'Desde el '.$from->format('d/m/Y'),
@@ -67,12 +67,12 @@
             <td class="num">{{ $signed($statement['opening']) }}</td>
         </tr>
         <tr class="line">
-            <td>(+) Remitos del período</td>
+            <td>(+) Remitos y aumentos de precio del período</td>
             <td></td>
             <td class="num">{{ $money($statement['debit']) }}</td>
         </tr>
         <tr class="line">
-            <td>(−) Pagos y notas de crédito</td>
+            <td>(−) Pagos, notas de crédito y bajas de precio</td>
             <td></td>
             <td class="num">{{ $money($statement['credit']) }}</td>
         </tr>
@@ -112,6 +112,7 @@
 
     <p class="muted" style="margin-top: 10px; font-size: 7.5px;">
         Los pagos se imputan a los remitos del más antiguo al más nuevo. El estado de cada remito es el del día de emisión de este resumen.
+        El saldo impago de los remitos se actualiza a los precios vigentes; lo ya pagado conserva el precio de la venta.
         Para ver el detalle de productos, pida el remito correspondiente.
     </p>
 @endsection

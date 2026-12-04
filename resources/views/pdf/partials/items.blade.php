@@ -1,6 +1,7 @@
 @use('App\Support\Pricing')
 
-{{-- Product grid of the paper remito: COD / FECHA / DETALLE / CANT. / PRECIO / SUBTOTAL, padded with empty rows. --}}
+{{-- Product grid of the paper remito: COD / FECHA / DETALLE / CANT. / PRECIO / SUBTOTAL, padded with empty rows.
+     Price update lines carry no quantity nor price, only the amount. --}}
 <table class="grid" style="margin-top: 10px;">
     <thead>
         <tr>
@@ -23,8 +24,8 @@
                     @endif
                 </td>
                 <td class="c">{{ $line['detail'] }}</td>
-                <td class="num">{{ number_format($line['quantity'], ($line['unit'] ?? '') === 'kg' ? 3 : 2, ',', '.') }}{{ ($line['unit'] ?? '') === 'kg' ? ' kg' : '' }}</td>
-                <td class="num">{{ number_format($line['price'], 2, ',', '.') }}</td>
+                <td class="num">{{ $line['quantity'] === null ? '' : number_format($line['quantity'], ($line['unit'] ?? '') === 'kg' ? 3 : 2, ',', '.').(($line['unit'] ?? '') === 'kg' ? ' kg' : '') }}</td>
+                <td class="num">{{ $line['price'] === null ? '' : number_format($line['price'], 2, ',', '.') }}</td>
                 <td class="num">{{ Pricing::moneyWithCents($line['subtotal']) }}</td>
             </tr>
         @endforeach

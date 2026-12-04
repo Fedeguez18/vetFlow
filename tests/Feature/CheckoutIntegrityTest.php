@@ -10,6 +10,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockMovement;
 use App\Services\CheckoutService;
+use App\Services\RemitoRepricingService;
 use App\Services\StockService;
 use Exception;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -59,7 +60,7 @@ class CheckoutIntegrityTest extends TestCase
         $second = Product::factory()->create(['stock' => 5, 'price' => 500]);
         DB::table('voucher_sequences')->updateOrInsert(['prefix' => 'R'], ['last_number' => 7, 'created_at' => now(), 'updated_at' => now()]);
 
-        $this->app->instance(StockService::class, new class extends StockService
+        $this->app->instance(StockService::class, new class(app(RemitoRepricingService::class)) extends StockService
         {
             public int $calls = 0;
 

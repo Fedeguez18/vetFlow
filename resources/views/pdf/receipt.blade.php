@@ -52,7 +52,7 @@
                     <td class="c" style="vertical-align: top;">{{ $allocation['sale']->created_at->format('d/m/Y') }}</td>
                     <td style="vertical-align: top;">
                         <strong>Remito {{ $allocation['sale']->voucher_number }}</strong>
-                        {{-- Products of this remito, at the price they were sold (with VAT, so they add up to its total). --}}
+                        {{-- Products of this remito, at the price they were sold (with VAT), plus the price updates of its unpaid part up to this payment: they add up to its total. --}}
                         @if ($allocation['sale']->saleItems->isNotEmpty())
                             <table style="margin-top: 2px;">
                                 @foreach ($allocation['sale']->saleItems as $item)
@@ -65,10 +65,18 @@
                                         <td class="num muted" style="border: 0; height: auto; padding: 1px 0; width: 28%; font-size: 7.5px; vertical-align: top;">{{ $money($item->subtotal) }}</td>
                                     </tr>
                                 @endforeach
+                                @php($priceUpdates = round($allocation['total'] - $allocation['sale']->originalTotal(), 2))
+                                @if ($priceUpdates != 0)
+                                    <tr>
+                                        <td class="muted" style="border: 0; height: auto; padding: 1px 4px 1px 0; font-size: 7.5px; vertical-align: top;"></td>
+                                        <td class="muted" style="border: 0; height: auto; padding: 1px 4px 1px 0; font-size: 7.5px; vertical-align: top;">Actualización de precios del saldo impago</td>
+                                        <td class="num muted" style="border: 0; height: auto; padding: 1px 0; width: 28%; font-size: 7.5px; vertical-align: top;">{{ $priceUpdates < 0 ? '- ' : '' }}{{ $money(abs($priceUpdates)) }}</td>
+                                    </tr>
+                                @endif
                             </table>
                         @endif
                     </td>
-                    <td class="num" style="vertical-align: top;">{{ $money($allocation['sale']->total) }}</td>
+                    <td class="num" style="vertical-align: top;">{{ $money($allocation['total']) }}</td>
                     <td class="num" style="vertical-align: top;">{{ $money($allocation['applied']) }}</td>
                     <td class="num" style="vertical-align: top;">{{ $allocation['pending'] > 0 ? $money($allocation['pending']) : 'Cancelado' }}</td>
                 </tr>
