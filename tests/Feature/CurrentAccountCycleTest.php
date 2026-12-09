@@ -128,24 +128,27 @@ class CurrentAccountCycleTest extends TestCase
     public function test_a_credit_note_lowers_the_debt_without_entering_the_cash_audit(): void
     {
         $remito = $this->remito(3);
+        $line = $remito->saleItems->sole();
 
         Livewire::test(AccountsReceivable::class)
             ->call('selectProducer', $this->producer->id)
             ->call('openCreditNoteModal')
             ->assertSet('showCreditNoteModal', true)
-            ->set('creditNoteAmount', '500')
             ->call('registerCreditNote')
-            ->assertHasErrors(['creditNoteReason' => 'required'])
-            ->set('creditNoteReason', 'Bonificación por volumen')
-            ->assertSet('balanceAfterCreditNote', 2500.0)
+            ->assertHasErrors('returnSaleId')
+            ->set('returnSaleId', $remito->id)
+            ->set("returnQuantities.{$line->id}", '1')
+            ->set('creditNoteReason', 'Un frasco vencido')
+            ->assertSet('balanceAfterCreditNote', 2000.0)
             ->call('registerCreditNote')
             ->assertHasNoErrors()
             ->assertSet('showCreditNoteModal', false)
-            ->assertSet('alert', 'Nota de crédito NC-00000001 por $ 500,00 emitida. Nuevo saldo: $ 2.500,00.');
+            ->assertSet('alert', "Nota de crédito NC-00000001 por $ 1.000,00 emitida por devolución del remito {$remito->voucher_number}. La mercadería volvió al stock. Nuevo saldo: $ 2.000,00.");
 
-        $this->assertSame('2500.00', $this->producer->fresh()->balance);
-        $this->assertSame(['parcial', '500.00'], [$remito->fresh()->status, $remito->fresh()->paid]);
-        $this->assertSame('Bonificación por volumen', $this->producer->creditNotes()->sole()->reason);
+        $this->assertSame('2000.00', $this->producer->fresh()->balance);
+        $this->assertSame(['parcial', '1000.00'], [$remito->fresh()->status, $remito->fresh()->paid]);
+        $this->assertSame('Un frasco vencido', $this->producer->creditNotes()->sole()->reason);
+        $this->assertSame(98, $this->product->fresh()->stock);
 
         $summary = app(CashAuditService::class)->summary(app(CashAuditService::class)->entries(CarbonImmutable::today()));
 

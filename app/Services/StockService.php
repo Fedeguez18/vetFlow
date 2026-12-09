@@ -314,6 +314,69 @@ class StockService
     }
 
     /**
+     * Put back into stock units returned from a remito, into the lots they left from (the one that expires
+     * last first). Only what the sale really took out can come back: units an offline sale could not discount,
+     * or that left a lot that no longer exists, never left the stock. Must run inside a transaction with the
+     * product already locked.
+     *
+     * @return int units (grams for weight products) that went back to stock
+     */
+    public function returnFromSale(Product $product, int $quantity, Sale $sale, string $reason, ?int $userId = null): int
+    {
+        $movements = StockMovement::query()
+            ->where('sale_id', $sale->id)
+            ->where('product_id', $product->id)
+            ->whereIn('type', ['venta', 'ingreso'])
+            ->get();
+
+        // Units the sale took out and have not come back yet, by lot (0 when they left no lot).
+        $pending = $movements->groupBy(fn (StockMovement $movement) => (int) $movement->lot_id)
+            ->map(fn ($group) => -(int) $group->sum('quantity'))
+            ->filter(fn (int $units) => $units > 0);
+
+        if (! $product->tracks_expiry) {
+            $restocked = min($quantity, (int) $pending->sum());
+
+            if ($restocked > 0) {
+                $product->increment('stock', $restocked);
+                $this->recordReturn($product, $sale, $restocked, null, $reason, $userId);
+            }
+
+            return $restocked;
+        }
+
+        $lots = $product->lots()
+            ->whereKey($pending->keys()->filter()->all())
+            ->orderByDesc('expiration_date')
+            ->orderByDesc('id')
+            ->lockForUpdate()
+            ->get();
+
+        $remaining = $quantity;
+
+        foreach ($lots as $lot) {
+            if ($remaining === 0) {
+                break;
+            }
+
+            /** @var Lot $lot */
+            $units = min($remaining, $pending[$lot->id]);
+            $lot->increment('quantity', $units);
+            $remaining -= $units;
+
+            $this->recordReturn($product, $sale, $units, $lot->id, $reason, $userId);
+        }
+
+        $restocked = $quantity - $remaining;
+
+        if ($restocked > 0) {
+            $product->increment('stock', $restocked);
+        }
+
+        return $restocked;
+    }
+
+    /**
      * Loose food is sold from the open bag: when what is left doesn't cover the sale, closed bags are
      * opened (one at a time, each one a traceable movement) until it does or there are no more bags.
      */
@@ -385,6 +448,22 @@ class StockService
             'markup_percent' => $product->markup_percent,
             'vat_percent' => $product->vat_percent,
             'price' => $product->price,
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Returned goods come back as an "ingreso" tied to the sale, so later returns know what already came back.
+     */
+    protected function recordReturn(Product $product, Sale $sale, int $quantity, ?int $lotId, string $reason, ?int $userId): void
+    {
+        StockMovement::create([
+            'product_id' => $product->id,
+            'lot_id' => $lotId,
+            'type' => 'ingreso',
+            'quantity' => $quantity,
+            'reason' => $reason,
+            'sale_id' => $sale->id,
             'user_id' => $userId,
         ]);
     }

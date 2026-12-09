@@ -12,7 +12,8 @@ use Illuminate\Support\Collection;
 /**
  * Which remitos each payment settled. Allocations are not stored: they are rebuilt by replaying the
  * producer's movements in order with the same rules PaymentService and CheckoutService apply
- * (payments to the oldest remito first, saldo a favor to the next remito), all in cents. Remitos enter with
+ * (payments to the oldest remito first, a return of goods to its own remito first, saldo a favor to the next
+ * remito), all in cents. Remitos enter with
  * their original total and each price update moves their debt on the day it was applied.
  */
 class PaymentAllocationService
@@ -37,6 +38,17 @@ class PaymentAllocationService
     }
 
     /**
+     * What each remito of the producer has paid by the replay, in cents, keyed by sale id. A remito issued
+     * with an earlier date than some payments takes its share of them here.
+     *
+     * @return array<int, int>
+     */
+    public function paidCentsBySale(Producer $producer): array
+    {
+        return $this->replay($producer)['paid'];
+    }
+
+    /**
      * Position of each movement ("remito-1", "pago-3", "nota_credito-2") when the account is read by
      * what settled what: every remito right above the payment or credit note that put the most money
      * into it (or settled it), remitos paid with saldo a favor where they were issued, and unpaid
@@ -50,7 +62,7 @@ class PaymentAllocationService
     }
 
     /**
-     * @return array{payments: array<int, array<string, mixed>>, sales: array<int, Collection<int, array{payment: Payment, applied: float}>>, order: list<string>}
+     * @return array{payments: array<int, array<string, mixed>>, sales: array<int, Collection<int, array{payment: Payment, applied: float}>>, order: list<string>, paid: array<int, int>}
      */
     protected function replay(Producer $producer): array
     {
@@ -124,7 +136,13 @@ class PaymentAllocationService
             $allocations = [];
             $touched = [];
 
-            foreach ($open as $index => $remito) {
+            // A return of goods settles its own remito before the oldest ones.
+            $target = $event['order'] === 2 ? $event['model']->sale_id : null;
+            $indexes = collect(array_keys($open))->sortBy(fn (int $index) => $open[$index]['sale']->id === $target ? 0 : 1)->all();
+
+            foreach ($indexes as $index) {
+                $remito = $open[$index];
+
                 if ($left <= 0) {
                     break;
                 }
@@ -171,7 +189,7 @@ class PaymentAllocationService
             }
         }
 
-        return ['payments' => $payments, 'sales' => $sales, 'order' => [...$order, ...array_values($waiting)]];
+        return ['payments' => $payments, 'sales' => $sales, 'order' => [...$order, ...array_values($waiting)], 'paid' => $paid];
     }
 
     protected function cents(mixed $amount): int

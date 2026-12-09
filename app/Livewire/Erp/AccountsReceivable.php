@@ -8,11 +8,13 @@ use App\Livewire\Forms\ProducerForm;
 use App\Models\Payment;
 use App\Models\Producer;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Services\AccountStatementService;
 use App\Services\PaymentAllocationService;
 use App\Services\PaymentService;
 use App\Services\WhatsAppService;
 use App\Support\Pricing;
+use App\Support\Quantity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -45,9 +47,21 @@ class AccountsReceivable extends Component
 
     public bool $showCreditNoteModal = false;
 
-    public string $creditNoteAmount = '';
-
     public string $creditNoteReason = '';
+
+    public ?int $returnSaleId = null;
+
+    /**
+     * Quantity typed per remito line (by sale item id): units, or kilos for weight items.
+     *
+     * @var array<int|string, string>
+     */
+    public array $returnQuantities = [];
+
+    /**
+     * Whether the returned products go back to stock (off for broken or expired goods that are thrown away).
+     */
+    public bool $returnToStock = true;
 
     /**
      * Statement range (Y-m-d). Empty means no bound.
@@ -274,51 +288,163 @@ class AccountsReceivable extends Component
         $this->paymentSuccess = null;
     }
 
-    public function openCreditNoteModal(): void
+    /**
+     * Open the credit note for a return of goods, with the given remito already chosen if any.
+     */
+    public function openCreditNoteModal(?int $saleId = null): void
     {
         if (! $this->selectedProducer?->is_active) {
             return;
         }
 
         $this->closeModals();
-        $this->reset('creditNoteAmount', 'creditNoteReason');
+        $this->reset('creditNoteReason', 'returnSaleId', 'returnQuantities', 'returnToStock');
+        unset($this->returnableSales, $this->returnSale);
+
+        if ($saleId && $this->returnableSales->contains('id', $saleId)) {
+            $this->returnSaleId = $saleId;
+        }
+
         $this->showCreditNoteModal = true;
     }
 
+    public function updatedReturnSaleId(): void
+    {
+        $this->returnQuantities = [];
+        $this->resetValidation();
+        unset($this->returnSale);
+    }
+
+    /**
+     * Fill every line of the chosen remito with what is left to give back: the whole remito is returned.
+     */
+    public function returnWholeRemito(): void
+    {
+        $this->returnQuantities = $this->returnSale?->saleItems
+            ->filter(fn (SaleItem $item) => $item->remainingQuantity() > 0)
+            ->mapWithKeys(fn (SaleItem $item) => [$item->id => $this->quantityForInput($item, $item->remainingQuantity())])
+            ->all() ?? [];
+
+        $this->resetValidation();
+    }
+
+    /**
+     * Issue the credit note for the goods given back from the chosen remito; they go back to stock.
+     */
     public function registerCreditNote(PaymentService $payments): void
     {
         if (! $this->producerId) {
             return;
         }
 
-        $amount = Pricing::parse($this->creditNoteAmount);
-        $this->creditNoteAmount = $amount === null ? trim($this->creditNoteAmount) : (string) $amount;
         $this->creditNoteReason = trim($this->creditNoteReason);
+        $sale = $this->returnSale;
 
-        $this->validate([
-            'creditNoteAmount' => ['required', 'numeric', 'min:0.01'],
-            'creditNoteReason' => ['required', 'string', 'max:255'],
-        ], [
-            'creditNoteAmount.required' => 'Ingresá el monto.',
-            'creditNoteAmount.numeric' => 'El monto tiene que ser un número.',
-            'creditNoteAmount.min' => 'El monto tiene que ser mayor a cero.',
-            'creditNoteReason.required' => 'Indicá el motivo.',
-            'creditNoteReason.max' => 'El motivo no puede superar los 255 caracteres.',
-        ]);
-
-        try {
-            $creditNote = $payments->registerCreditNote($this->producerId, (float) $this->creditNoteAmount, $this->creditNoteReason);
-        } catch (PaymentException $e) {
-            $this->addError('creditNoteAmount', $e->getMessage());
+        if (! $sale) {
+            $this->addError('returnSaleId', 'Elegí el remito de la devolución.');
 
             return;
         }
 
+        $this->validate(['creditNoteReason' => ['nullable', 'string', 'max:255']], ['creditNoteReason.max' => 'El motivo no puede superar los 255 caracteres.']);
+
+        $parsed = $this->parsedReturnQuantities();
+
+        foreach ($parsed['errors'] as $itemId => $error) {
+            $this->addError("returnQuantities.{$itemId}", $error);
+        }
+
+        if ($parsed['errors'] !== []) {
+            return;
+        }
+
+        if ($parsed['quantities'] === []) {
+            $this->addError('returnSaleId', 'Indicá cuánto se devuelve de cada artículo.');
+
+            return;
+        }
+
+        try {
+            $creditNote = $payments->registerReturn($this->producerId, $sale->id, $parsed['quantities'], $this->creditNoteReason, auth()->id(), $this->returnToStock);
+        } catch (PaymentException $e) {
+            $this->addError('returnSaleId', $e->getMessage());
+
+            return;
+        }
+
+        $restock = $this->returnToStock;
         $this->showCreditNoteModal = false;
-        $this->reset('creditNoteAmount', 'creditNoteReason');
+        $this->reset('creditNoteReason', 'returnSaleId', 'returnQuantities', 'returnToStock');
         $this->forgetProducerCaches();
 
-        $this->notify("Nota de crédito {$creditNote->voucher_number} por ".Pricing::moneyWithCents($creditNote->amount).' emitida. '.$this->balanceSentence());
+        $restocked = $creditNote->items->filter(fn ($item) => $item->restocked_quantity > 0)->count();
+
+        $this->notify("Nota de crédito {$creditNote->voucher_number} por ".Pricing::moneyWithCents($creditNote->amount)
+            ." emitida por devolución del remito {$sale->voucher_number}."
+            .($restocked > 0 ? ' La mercadería volvió al stock.' : ($restock ? '' : ' La mercadería no volvió al stock.'))
+            .' '.$this->balanceSentence());
+    }
+
+    /**
+     * Remitos of the account with goods that can still be given back, newest first.
+     *
+     * @return Collection<int, Sale>
+     */
+    #[Computed]
+    public function returnableSales(): Collection
+    {
+        if (! $this->producerId) {
+            return collect();
+        }
+
+        return Sale::query()
+            ->where('producer_id', $this->producerId)
+            ->where('type', 'remito')
+            ->whereHas('saleItems', fn ($query) => $query->whereColumn('returned_quantity', '<', 'quantity'))
+            ->latest()
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+    }
+
+    /**
+     * The remito chosen for the return, with its lines.
+     */
+    #[Computed]
+    public function returnSale(): ?Sale
+    {
+        if (! $this->producerId || ! $this->returnSaleId) {
+            return null;
+        }
+
+        return Sale::query()
+            ->with(['saleItems.product', 'saleItems.priceUpdates'])
+            ->where('producer_id', $this->producerId)
+            ->where('type', 'remito')
+            ->find($this->returnSaleId);
+    }
+
+    /**
+     * Amount credited per line (by sale item id) and in total for the quantities typed so far.
+     *
+     * @return array{items: array<int, float>, total: float}
+     */
+    #[Computed]
+    public function returnPreview(): array
+    {
+        $sale = $this->returnSale;
+        $quantities = $this->parsedReturnQuantities()['quantities'];
+
+        if (! $sale || $quantities === []) {
+            return ['items' => [], 'total' => 0.0];
+        }
+
+        $cents = app(PaymentService::class)->returnAmounts($sale, $quantities);
+
+        return [
+            'items' => array_map(fn (int $amount) => $amount / 100, $cents),
+            'total' => array_sum($cents) / 100,
+        ];
     }
 
     /**
@@ -333,7 +459,9 @@ class AccountsReceivable extends Component
     #[Computed]
     public function balanceAfterCreditNote(): ?float
     {
-        return $this->balanceAfter($this->creditNoteAmount);
+        $total = $this->returnPreview['total'];
+
+        return $this->selectedProducer && $total > 0 ? round((float) $this->selectedProducer->balance - $total, 2) : null;
     }
 
     #[Computed]
@@ -420,6 +548,56 @@ class AccountsReceivable extends Component
         ]);
     }
 
+    /**
+     * The typed return quantities as units / grams by sale item id, and the error of each line that is not valid.
+     *
+     * @return array{quantities: array<int, int>, errors: array<int, string>}
+     */
+    protected function parsedReturnQuantities(): array
+    {
+        $items = $this->returnSale?->saleItems->keyBy('id') ?? collect();
+        $quantities = [];
+        $errors = [];
+
+        foreach ($this->returnQuantities as $itemId => $typed) {
+            $item = $items->get((int) $itemId);
+
+            if (! $item || trim((string) $typed) === '') {
+                continue;
+            }
+
+            $quantity = $item->sold_by_weight ? Quantity::gramsFromWeighedKilos($typed) : Pricing::parse($typed);
+
+            if ($quantity === null || $quantity < 0 || (! $item->sold_by_weight && floor($quantity) != $quantity)) {
+                $errors[$item->id] = $item->sold_by_weight ? 'Ingresá los kilos.' : 'Ingresá una cantidad entera.';
+
+                continue;
+            }
+
+            $quantity = (int) $quantity;
+
+            if ($quantity > $item->remainingQuantity()) {
+                $errors[$item->id] = 'Máximo '.$item->formattedQuantity($item->remainingQuantity()).'.';
+
+                continue;
+            }
+
+            if ($quantity > 0) {
+                $quantities[$item->id] = $quantity;
+            }
+        }
+
+        return ['quantities' => $quantities, 'errors' => $errors];
+    }
+
+    /**
+     * Units as typed ("3"), or kilos for weight items ("1,250").
+     */
+    protected function quantityForInput(SaleItem $item, int $quantity): string
+    {
+        return $item->sold_by_weight ? Quantity::kilosForInput($quantity) : (string) $quantity;
+    }
+
     protected function balanceAfter(string $typed): ?float
     {
         $amount = Pricing::parse($typed);
@@ -464,6 +642,6 @@ class AccountsReceivable extends Component
 
     protected function forgetProducerCaches(): void
     {
-        unset($this->producers, $this->selectedProducer, $this->unpaidSales, $this->receiptsBySale, $this->statement, $this->totalDebt);
+        unset($this->producers, $this->selectedProducer, $this->unpaidSales, $this->receiptsBySale, $this->statement, $this->totalDebt, $this->returnableSales, $this->returnSale);
     }
 }

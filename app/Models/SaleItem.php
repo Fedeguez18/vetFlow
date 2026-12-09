@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['sale_id', 'product_id', 'description', 'quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
+#[Fillable(['sale_id', 'product_id', 'description', 'quantity', 'returned_quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
 class SaleItem extends Model
 {
     /** @use HasFactory<SaleItemFactory> */
@@ -51,6 +51,7 @@ class SaleItem extends Model
     {
         return [
             'quantity' => 'integer',
+            'returned_quantity' => 'integer',
             'sold_by_weight' => 'boolean',
             'unit_price' => 'decimal:2',
             'subtotal' => 'decimal:2',
@@ -58,11 +59,27 @@ class SaleItem extends Model
     }
 
     /**
-     * "3" units or "2,5 kg" / "350 g".
+     * "3" units or "2,5 kg" / "350 g": the line's quantity, or the given one in the line's unit.
      */
-    public function formattedQuantity(): string
+    public function formattedQuantity(?int $quantity = null): string
     {
-        return Quantity::format($this->quantity, $this->sold_by_weight);
+        return Quantity::format($quantity ?? $this->quantity, $this->sold_by_weight);
+    }
+
+    /**
+     * What the producer still has of the line: the quantity minus what was given back in credit notes.
+     */
+    public function remainingQuantity(): int
+    {
+        return max(0, $this->quantity - (int) $this->returned_quantity);
+    }
+
+    /**
+     * Value at the given unit price of the part of the line the producer kept (returned goods are no longer owed).
+     */
+    public function keptValueAt(float $price): float
+    {
+        return $this->quantity > 0 ? $this->valueAt($price) * $this->remainingQuantity() / $this->quantity : 0.0;
     }
 
     /**
@@ -112,6 +129,16 @@ class SaleItem extends Model
         return (float) $this->unit_price > 0
             ? (float) $this->subtotal * $price / (float) $this->unit_price
             : (float) $this->subtotal;
+    }
+
+    /**
+     * Credit note lines that gave back part of this line.
+     *
+     * @return HasMany<CreditNoteItem, $this>
+     */
+    public function creditNoteItems(): HasMany
+    {
+        return $this->hasMany(CreditNoteItem::class);
     }
 
     /**

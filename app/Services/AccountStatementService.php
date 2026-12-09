@@ -54,10 +54,11 @@ class AccountStatementService
             ->map(fn (Payment $payment) => $this->row('pago', $payment->id, $payment->created_at, sprintf('P-%08d', $payment->id), $this->paymentDetail($payment), 0.0, (float) $payment->amount));
 
         $creditNotes = $producer->creditNotes()
+            ->with(['sale:id,voucher_number', 'items.saleItem.product:id,name'])
             ->when($from, fn ($query) => $query->where('created_at', '>=', $from))
             ->when($to, fn ($query) => $query->where('created_at', '<=', $to))
             ->get()
-            ->map(fn (CreditNote $note) => $this->row('nota_credito', $note->id, $note->created_at, $note->voucher_number, $note->reason, 0.0, (float) $note->amount));
+            ->map(fn (CreditNote $note) => $this->row('nota_credito', $note->id, $note->created_at, $note->voucher_number, $note->detail(), 0.0, (float) $note->amount));
 
         $cents = (int) round($opening * 100);
         $order = $this->allocations->movementOrder($producer);

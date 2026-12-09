@@ -54,6 +54,7 @@ class AccountDocumentService
 
         $remitos = $producer->sales()
             ->whereIn('id', $statement['rows']->where('kind', 'remito')->pluck('id'))
+            ->with('saleItems')
             ->get()
             ->keyBy('id');
 
@@ -121,10 +122,14 @@ class AccountDocumentService
     }
 
     /**
-     * "Pagado total", "Pago parcial: saldo $ 201,00" or "Pendiente", as of today.
+     * "Devuelto", "Pagado total", "Pago parcial: saldo $ 201,00" or "Pendiente", as of today.
      */
     protected function remitoStatus(Sale $sale): string
     {
+        if ($sale->isFullyReturned()) {
+            return 'Devuelto';
+        }
+
         return match ($sale->status) {
             'pagada' => 'Pagado total',
             'parcial' => 'Pago parcial: saldo '.Pricing::moneyWithCents((float) $sale->total - (float) $sale->paid),

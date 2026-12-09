@@ -236,6 +236,16 @@
                                     @endif
                                     <div class="mt-1 flex flex-wrap gap-1.5">
                                         <a href="{{ route('erp.remitos.pdf', $sale) }}" target="_blank" rel="noopener" class="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-teal-300 hover:text-teal-700">Remito PDF</a>
+                                        @if ($producer->is_active && $sale->saleItems->contains(fn ($saleItem) => $saleItem->remainingQuantity() > 0))
+                                            <button
+                                                type="button"
+                                                wire:click="openCreditNoteModal({{ $sale->id }})"
+                                                title="Nota de crédito por devolución de mercadería de este remito"
+                                                class="inline-flex items-center gap-1 rounded-md border border-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:border-teal-300 hover:text-teal-700"
+                                            >
+                                                Devolución
+                                            </button>
+                                        @endif
                                         @foreach ($this->receiptsBySale[$sale->id] ?? [] as $receipt)
                                             <a
                                                 wire:key="sale-{{ $sale->id }}-receipt-{{ $receipt['payment']->id }}"
@@ -256,6 +266,9 @@
                                             <li wire:key="sale-item-{{ $saleItem->id }}">
                                                 <span class="tabular-nums text-slate-500">{{ $saleItem->formattedQuantity() }}×</span>
                                                 {{ $saleItem->name() }}
+                                                @if ($saleItem->returned_quantity > 0)
+                                                    <span class="text-xs text-teal-700">({{ $saleItem->formattedQuantity($saleItem->returned_quantity) }} devuelto)</span>
+                                                @endif
                                             </li>
                                         @endforeach
                                     </ul>
@@ -551,32 +564,118 @@
 
     {{-- Credit note modal --}}
     @if ($showCreditNoteModal && $producer)
+        @php($returnSale = $this->returnSale)
+        @php($returnPreview = $this->returnPreview)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" x-data="{ pressedBackdrop: false }" x-on:mousedown="pressedBackdrop = $event.target === $el" x-on:click.self="pressedBackdrop && $wire.closeModals()">
-            <form wire:submit="registerCreditNote" class="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+            <form wire:submit="registerCreditNote" class="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
                 <div>
                     <h2 class="text-lg font-semibold text-slate-900">Emitir nota de crédito</h2>
                     <p class="text-sm text-slate-500">{{ $producer->name }} · {{ $producer->hasCreditBalance() ? 'saldo a favor '.$money(-$producer->balance) : 'saldo actual '.$money($producer->balance) }}</p>
-                    <p class="mt-1 text-xs text-slate-400">Baja la deuda como un pago, pero no entra en la caja del día.</p>
+                    <p class="mt-1 text-xs text-slate-400">Devolución de mercadería: baja la deuda como un pago, pero no entra en la caja del día.</p>
                 </div>
 
                 <div>
-                    <label for="credit-note-amount" class="{{ $label }}">Monto</label>
-                    <input
-                        id="credit-note-amount"
-                        type="text"
-                        inputmode="decimal"
-                        wire:model.live.debounce.300ms="creditNoteAmount"
-                        x-init="$nextTick(() => $el.focus())"
-                        autocomplete="off"
-                        placeholder="0,00"
-                        class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-right text-2xl font-semibold tabular-nums text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/15"
-                    >
-                    @error('creditNoteAmount') <p class="mt-1 text-sm text-rose-600">{{ $message }}</p> @enderror
+                    <label for="return-sale" class="{{ $label }}">Remito</label>
+                    @if ($this->returnableSales->isEmpty())
+                        <p class="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-500">Esta cuenta no tiene remitos con mercadería para devolver.</p>
+                    @else
+                        <select id="return-sale" wire:model.live="returnSaleId" class="{{ $input }}">
+                            <option value="">Elegí el remito…</option>
+                            @foreach ($this->returnableSales as $returnable)
+                                <option wire:key="returnable-{{ $returnable->id }}" value="{{ $returnable->id }}">
+                                    {{ $returnable->voucher_number }} · {{ $returnable->created_at->format('d/m/Y') }} · {{ $money($returnable->total) }} · {{ match ($returnable->status) { 'pagada' => 'pagado', 'parcial' => 'pago parcial', default => 'pendiente' } }}
+                                </option>
+                            @endforeach
+                        </select>
+                    @endif
+                    @error('returnSaleId') <p class="mt-1 text-sm text-rose-600">{{ $message }}</p> @enderror
                 </div>
 
+                @if ($returnSale)
+                    <div class="overflow-hidden rounded-xl border border-slate-200">
+                        <div class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2">
+                            <span class="text-xs font-semibold uppercase tracking-wide text-slate-500">Artículos a devolver</span>
+                            <button type="button" wire:click="returnWholeRemito" class="rounded-lg px-2 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-50">Devolver todo el remito</button>
+                        </div>
+                        <table class="w-full text-sm">
+                            <thead class="text-left text-xs text-slate-500">
+                                <tr>
+                                    <th class="px-3 py-2 font-medium">Artículo</th>
+                                    <th class="px-3 py-2 text-right font-medium">Vendido</th>
+                                    <th class="px-3 py-2 text-right font-medium">Devuelve</th>
+                                    <th class="px-3 py-2 text-right font-medium">Crédito</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                @foreach ($returnSale->saleItems as $returnItem)
+                                    @php($remaining = $returnItem->remainingQuantity())
+                                    <tr wire:key="return-item-{{ $returnItem->id }}" class="align-top">
+                                        <td class="px-3 py-2 text-slate-700">
+                                            {{ $returnItem->name() }}
+                                            <span class="block text-xs text-slate-400">
+                                                @if ($returnItem->isFee())
+                                                    Honorarios: no mueve stock
+                                                @elseif ($returnToStock)
+                                                    Vuelve al stock
+                                                @else
+                                                    No vuelve al stock
+                                                @endif
+                                                @if ($returnItem->returned_quantity > 0)
+                                                    · ya devuelto {{ $returnItem->formattedQuantity($returnItem->returned_quantity) }}
+                                                @endif
+                                            </span>
+                                        </td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ $returnItem->formattedQuantity() }}</td>
+                                        <td class="w-36 px-3 py-2 text-right">
+                                            @if ($remaining > 0)
+                                                <div class="flex items-center justify-end gap-1">
+                                                    <input
+                                                        type="text"
+                                                        inputmode="decimal"
+                                                        wire:model.live.debounce.300ms="returnQuantities.{{ $returnItem->id }}"
+                                                        autocomplete="off"
+                                                        placeholder="0"
+                                                        aria-label="Cantidad a devolver de {{ $returnItem->name() }}"
+                                                        class="w-20 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-right text-sm tabular-nums text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+                                                    >
+                                                    @if ($returnItem->sold_by_weight)
+                                                        <span class="text-xs text-slate-500">kg</span>
+                                                    @endif
+                                                </div>
+                                                <span class="mt-0.5 block text-[11px] text-slate-400">máx. {{ $returnItem->formattedQuantity($remaining) }}</span>
+                                                @error('returnQuantities.'.$returnItem->id) <p class="mt-0.5 text-xs text-rose-600">{{ $message }}</p> @enderror
+                                            @else
+                                                <span class="text-xs font-medium text-slate-400">Devuelto</span>
+                                            @endif
+                                        </td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-800">
+                                            {{ isset($returnPreview['items'][$returnItem->id]) ? $money($returnPreview['items'][$returnItem->id]) : '' }}
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                            <tfoot class="border-t border-slate-200 bg-slate-50">
+                                <tr>
+                                    <td colspan="3" class="px-3 py-2 text-right font-medium text-slate-600">Monto de la nota</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums text-slate-900">{{ $money($returnPreview['total']) }}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    <p class="text-xs text-slate-400">El monto sale del valor del remito y se imputa primero a {{ $returnSale->voucher_number }}. Lo que sobre queda a favor de la cuenta.</p>
+                @endif
+
+                <label class="flex items-start gap-3 rounded-xl border border-slate-200 px-3 py-2.5">
+                    <input type="checkbox" wire:model.live="returnToStock" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500/20">
+                    <span class="text-sm">
+                        <span class="font-semibold text-slate-800">Devolver al stock</span>
+                        <span class="block text-xs text-slate-500">Desmarcalo si la mercadería vuelve rota o vencida y se descarta: la nota baja la deuda igual, pero el stock no cambia.</span>
+                    </span>
+                </label>
+
                 <div>
-                    <label for="credit-note-reason" class="{{ $label }}">Motivo</label>
-                    <input id="credit-note-reason" type="text" wire:model="creditNoteReason" autocomplete="off" placeholder="Bonificación, error de precio en R-00000012…" class="{{ $input }}">
+                    <label for="credit-note-reason" class="{{ $label }}">Motivo <span class="font-normal normal-case text-slate-400">(opcional)</span></label>
+                    <input id="credit-note-reason" type="text" wire:model="creditNoteReason" autocomplete="off" placeholder="Devolución de mercadería" class="{{ $input }}">
                     @error('creditNoteReason') <p class="mt-1 text-sm text-rose-600">{{ $message }}</p> @enderror
                 </div>
 
@@ -602,7 +701,7 @@
                         wire:target="registerCreditNote"
                         class="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:from-emerald-400 hover:to-teal-400 disabled:opacity-50"
                     >
-                        <span wire:loading.remove wire:target="registerCreditNote">Emitir nota de crédito</span>
+                        <span wire:loading.remove wire:target="registerCreditNote">{{ $returnToStock ? 'Emitir nota y devolver al stock' : 'Emitir nota de crédito' }}</span>
                         <span wire:loading wire:target="registerCreditNote">Guardando…</span>
                     </button>
                 </div>

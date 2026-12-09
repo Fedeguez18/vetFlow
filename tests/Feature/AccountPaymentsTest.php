@@ -6,6 +6,7 @@ use App\Exceptions\PaymentException;
 use App\Livewire\Erp\AccountsReceivable;
 use App\Models\Producer;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Models\User;
 use App\Services\PaymentService;
 use App\Services\WhatsAppService;
@@ -123,6 +124,8 @@ class AccountPaymentsTest extends TestCase
 
     public function test_the_screen_rejects_a_payment_to_an_inactive_account_skipping_the_modal(): void
     {
+        $item = SaleItem::factory()->for($this->older)->create(['quantity' => 2]);
+
         $component = Livewire::test(AccountsReceivable::class)
             ->set('showInactive', true)
             ->call('selectProducer', $this->producer->id);
@@ -132,10 +135,10 @@ class AccountPaymentsTest extends TestCase
         $component->set('paymentAmount', '1000')
             ->call('registerPayment')
             ->assertHasErrors('paymentAmount')
-            ->set('creditNoteAmount', '1000')
-            ->set('creditNoteReason', 'Bonificación')
+            ->set('returnSaleId', $this->older->id)
+            ->set("returnQuantities.{$item->id}", '1')
             ->call('registerCreditNote')
-            ->assertHasErrors('creditNoteAmount');
+            ->assertHasErrors('returnSaleId');
 
         $this->assertSame('3000.00', $this->producer->fresh()->balance);
     }

@@ -90,8 +90,7 @@ class RoleAccessTest extends TestCase
 
         $component = Livewire::test(AccountsReceivable::class)
             ->call('selectProducer', $producer->id)
-            ->set('creditNoteAmount', '1000')
-            ->set('creditNoteReason', 'Bonificación');
+            ->set('creditNoteReason', 'Devolución');
 
         $admin->update(['role' => User::ROLE_SELLER]);
 

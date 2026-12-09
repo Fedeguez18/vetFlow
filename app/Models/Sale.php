@@ -78,6 +78,33 @@ class Sale extends Model
     }
 
     /**
+     * Credit notes that returned goods of this remito.
+     *
+     * @return HasMany<CreditNote, $this>
+     */
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class);
+    }
+
+    /**
+     * Every line of the remito was given back in credit notes.
+     */
+    public function isFullyReturned(): bool
+    {
+        return $this->saleItems->isNotEmpty()
+            && $this->saleItems->every(fn (SaleItem $item) => $item->remainingQuantity() === 0);
+    }
+
+    /**
+     * Some goods of the remito were given back in credit notes.
+     */
+    public function hasReturns(): bool
+    {
+        return $this->saleItems->contains(fn (SaleItem $item) => (int) $item->returned_quantity > 0);
+    }
+
+    /**
      * Price updates applied to this remito while it was unpaid.
      *
      * @return HasMany<RemitoPriceUpdate, $this>

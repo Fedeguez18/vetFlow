@@ -89,21 +89,22 @@ class RemitoRepricingService
      */
     protected function reprice(Sale $sale, int $productId, float $price, ?int $userId): ?int
     {
+        // Goods given back in a credit note are no longer owed, so they don't follow the price.
         $changed = $sale->saleItems->filter(
-            fn (SaleItem $item) => (int) $item->product_id === $productId && $price > round($item->currentPrice(), 2)
+            fn (SaleItem $item) => (int) $item->product_id === $productId && $item->remainingQuantity() > 0 && $price > round($item->currentPrice(), 2)
         );
 
         $totalCents = $this->cents($sale->total);
         $paidCents = $this->cents($sale->paid);
         $pendingCents = $totalCents - $paidCents;
-        $value = $sale->saleItems->sum(fn (SaleItem $item) => $item->valueAt($item->currentPrice()));
+        $value = $sale->saleItems->sum(fn (SaleItem $item) => $item->keptValueAt($item->currentPrice()));
 
         if ($changed->isEmpty() || $pendingCents <= 0 || $value <= 0) {
             return null;
         }
 
         $amounts = $changed->map(
-            fn (SaleItem $item) => (int) round($pendingCents * ($item->valueAt($price) - $item->valueAt($item->currentPrice())) / $value)
+            fn (SaleItem $item) => (int) round($pendingCents * ($item->keptValueAt($price) - $item->keptValueAt($item->currentPrice())) / $value)
         );
 
         foreach ($changed as $key => $item) {
