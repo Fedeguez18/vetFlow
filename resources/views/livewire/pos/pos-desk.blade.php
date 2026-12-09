@@ -31,10 +31,13 @@
         },
         refocus() {
             setTimeout(() => {
-                if (! this.askPrint && ! ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+                if (! this.askPrint && ! this.otherModal() && ! ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
                     this.$refs.scan.focus();
                 }
             }, 120);
+        },
+        otherModal() {
+            return document.querySelector('[data-pos-modal]') !== null;
         },
         fit() {
             this.$el.style.setProperty('--pos-top', (document.querySelector('body > header')?.offsetHeight ?? 0) + 'px');
@@ -58,7 +61,7 @@
             setTimeout(() => { frame.remove(); this.$refs.scan.focus(); }, 1000);
         },
         pay(method) {
-            if (this.askPrint || this.$wire.showFeeModal || this.$wire.showCashModal || this.$wire.showCloseModal) return;
+            if (this.askPrint || this.otherModal() || this.$wire.showFeeModal || this.$wire.showCashModal || this.$wire.showCloseModal) return;
             if (this.$wire.paymentMethod !== method) this.$wire.$set('paymentMethod', method);
         },
         answerPrint(print) {
@@ -69,14 +72,15 @@
     x-init="fit(); $nextTick(() => $refs.scan.focus())"
     x-on:resize.window="fit()"
     x-on:focusout="refocus()"
-    x-on:focus-scan.window="$nextTick(() => $refs.scan.focus())"
+    x-on:focus-scan.window="otherModal() || $nextTick(() => $refs.scan.focus())"
     x-on:scan-restore.window="if (! q) { q = $event.detail.code; $nextTick(() => $refs.scan.select()) }"
     x-on:print-ticket.window="printVoucher = $event.detail.voucher ?? ''; askPrint = true; $nextTick(() => $refs.printYes.focus())"
     x-on:keydown.f1.window.prevent="pay('cuenta_corriente')"
     x-on:keydown.f2.window.prevent="pay('efectivo')"
     x-on:keydown.f3.window.prevent="pay('mercado_pago')"
-    x-on:keydown.f4.window.prevent="askPrint || ($refs.scan.focus(), $refs.scan.select())"
-    x-on:keydown.f9.window.prevent="askPrint || $wire.showFeeModal || $refs.confirm.disabled || $refs.confirm.click()"
+    x-on:keydown.f4.window.prevent="askPrint || otherModal() || ($refs.scan.focus(), $refs.scan.select())"
+    x-on:keydown.f8.window.prevent="askPrint || otherModal() || $wire.showFeeModal || $wire.showCashModal || $wire.showCloseModal || $wire.openAccountPayment()"
+    x-on:keydown.f9.window.prevent="askPrint || otherModal() || $wire.showFeeModal || $refs.confirm.disabled || $refs.confirm.click()"
     class="-mx-4 -my-6 flex flex-col bg-[#F4F6F5] sm:-mx-6 lg:h-[calc(100dvh_-_var(--pos-top,6.5rem))] lg:flex-row"
 >
     {{-- Catalog --}}
@@ -265,6 +269,18 @@
                 'producerId' => $producerId,
                 'onAccount' => $onAccount,
             ])
+
+            @if ($producer)
+                <button
+                    type="button"
+                    wire:click="openAccountPayment"
+                    title="Registrar pago / entrega a cuenta (F8)"
+                    class="flex w-full items-center justify-center gap-2 rounded-[10px] border border-teal-600 px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 short:py-1.5"
+                >
+                    Registrar pago / entrega a cuenta
+                    <kbd class="shrink-0 rounded bg-teal-100 px-1 py-px font-sans text-[10px] font-semibold text-teal-700">F8</kbd>
+                </button>
+            @endif
         </div>
 
         {{-- Lines --}}

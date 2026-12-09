@@ -376,6 +376,29 @@ class PosDesk extends Component
         $this->creditLimitWarning = null;
     }
 
+    /**
+     * "Registrar pago / entrega a cuenta" (F8) for the producer chosen in the ticket.
+     */
+    public function openAccountPayment(): void
+    {
+        if (! $this->selectedProducer) {
+            $this->notify('Elegí el productor / estancia para registrar el pago.');
+
+            return;
+        }
+
+        $this->dispatch('open-account-payment', producerId: $this->selectedProducer->id);
+    }
+
+    /**
+     * A payment was registered in the "Registrar pago" window: the balances shown are refreshed.
+     */
+    #[On('account-payment-registered')]
+    public function refreshBalances(): void
+    {
+        unset($this->producers, $this->selectedProducer);
+    }
+
     public function selectProducer(?int $producerId): void
     {
         $this->producerId = $producerId;

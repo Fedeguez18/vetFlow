@@ -65,6 +65,11 @@
         {{ $slot }}
     </main>
 
+    {{-- Account payments taken at the mostrador: outside the desk so its scanner focus doesn't pull the cursor away. --}}
+    @if ($cashSession)
+        <livewire:pos.account-payment />
+    @endif
+
     @livewireScripts
 </body>
 </html>

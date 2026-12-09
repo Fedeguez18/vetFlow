@@ -59,6 +59,18 @@ class AccountPdfController extends Controller
         return $this->remito($sale, $documents);
     }
 
+    /**
+     * The mostrador can print the receipts of the payments taken in the caja open on it, not any other.
+     */
+    public function posReceipt(Payment $payment, PosTerminalService $terminals, AccountDocumentService $documents): Response
+    {
+        $cashSessionId = $terminals->unlockedCashSession()?->id;
+
+        abort_unless($cashSessionId && $payment->cash_session_id === $cashSessionId, 404);
+
+        return $this->receipt($payment, $documents);
+    }
+
     public function remito(Sale $sale, AccountDocumentService $documents): Response
     {
         abort_unless($sale->type === 'remito', 404);

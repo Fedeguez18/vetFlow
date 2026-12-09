@@ -51,6 +51,7 @@ Route::middleware('terminal')->group(function () {
     Route::get('/pos', PosDesk::class)->name('pos.desk');
     Route::get('/pos/caja', PosLock::class)->name('pos.lock');
     Route::get('/pos/remitos/{sale}/pdf', [AccountPdfController::class, 'posRemito'])->name('pos.remito-pdf');
+    Route::get('/pos/pagos/{payment}/recibo.pdf', [AccountPdfController::class, 'posReceipt'])->name('pos.payment-receipt-pdf');
 
     // Selling without internet: page saved by the browser, its data, and the upload when the connection is back.
     Route::get('/pos/sin-conexion', [PosOfflineController::class, 'page'])->name('pos.offline');

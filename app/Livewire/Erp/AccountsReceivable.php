@@ -3,6 +3,7 @@
 namespace App\Livewire\Erp;
 
 use App\Exceptions\PaymentException;
+use App\Livewire\Concerns\RegistersAccountPayments;
 use App\Livewire\Concerns\RequiresAdmin;
 use App\Livewire\Forms\ProducerForm;
 use App\Models\Payment;
@@ -18,7 +19,6 @@ use App\Support\Quantity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -30,20 +30,13 @@ use Throwable;
 #[Title('Cuentas Corrientes')]
 class AccountsReceivable extends Component
 {
+    use RegistersAccountPayments;
     use RequiresAdmin;
 
     public string $search = '';
 
     #[Url(as: 'productor', except: null)]
     public ?int $producerId = null;
-
-    public bool $showPaymentModal = false;
-
-    public string $paymentAmount = '';
-
-    public string $paymentMethod = 'efectivo';
-
-    public string $paymentNotes = '';
 
     public bool $showCreditNoteModal = false;
 
@@ -79,13 +72,6 @@ class AccountsReceivable extends Component
     public ?string $alert = null;
 
     public string $alertType = 'success';
-
-    /**
-     * Payment just registered, shown in the success modal with its receipt.
-     *
-     * @var array{id: int, voucher: string, amount: float, method: string, balance: float, allocations: array<int, array{voucher: string, applied: float, pending: float}>, unapplied: float}|null
-     */
-    public ?array $paymentSuccess = null;
 
     public function mount(): void
     {
@@ -208,84 +194,6 @@ class AccountsReceivable extends Component
         $producer->update(['is_active' => true]);
         $this->forgetProducerCaches();
         $this->notify("Cuenta de {$producer->name} reactivada.");
-    }
-
-    public function openPaymentModal(): void
-    {
-        if (! $this->selectedProducer?->is_active) {
-            return;
-        }
-
-        $this->closeModals();
-        $this->reset('paymentAmount', 'paymentMethod', 'paymentNotes');
-        $this->showPaymentModal = true;
-    }
-
-    public function closePaymentModal(): void
-    {
-        $this->showPaymentModal = false;
-        $this->resetValidation();
-    }
-
-    public function fillFullBalance(): void
-    {
-        $this->paymentAmount = number_format(max(0, (float) $this->selectedProducer?->balance), 2, '.', '');
-    }
-
-    public function registerPayment(PaymentService $payments, PaymentAllocationService $allocations): void
-    {
-        if (! $this->producerId) {
-            return;
-        }
-
-        $amount = Pricing::parse($this->paymentAmount);
-        $this->paymentAmount = $amount === null ? trim($this->paymentAmount) : (string) $amount;
-
-        $this->validate([
-            'paymentAmount' => ['required', 'numeric', 'min:0.01'],
-            'paymentMethod' => ['required', Rule::in(array_keys(Payment::METHODS))],
-            'paymentNotes' => ['nullable', 'string', 'max:500'],
-        ], [
-            'paymentAmount.required' => 'Ingresá el monto.',
-            'paymentAmount.numeric' => 'El monto tiene que ser un número.',
-            'paymentAmount.min' => 'El monto tiene que ser mayor a cero.',
-            'paymentMethod.*' => 'Elegí un medio de pago válido.',
-            'paymentNotes.max' => 'La nota no puede superar los 500 caracteres.',
-        ]);
-
-        try {
-            $payment = $payments->register($this->producerId, (float) $this->paymentAmount, $this->paymentMethod, $this->paymentNotes, auth()->id());
-        } catch (PaymentException $e) {
-            $this->addError('paymentAmount', $e->getMessage());
-
-            return;
-        }
-
-        $this->showPaymentModal = false;
-        $this->reset('paymentAmount', 'paymentMethod', 'paymentNotes');
-        $this->forgetProducerCaches();
-        $this->alert = null;
-
-        $receipt = $allocations->forPayment($payment);
-
-        $this->paymentSuccess = [
-            'id' => $payment->id,
-            'voucher' => $payment->voucher_number,
-            'amount' => (float) $payment->amount,
-            'method' => Payment::methodLabel($payment->payment_method),
-            'balance' => (float) $this->selectedProducer->balance,
-            'allocations' => $receipt['allocations']->map(fn (array $allocation) => [
-                'voucher' => $allocation['sale']->voucher_number,
-                'applied' => $allocation['applied'],
-                'pending' => $allocation['pending'],
-            ])->all(),
-            'unapplied' => $receipt['unapplied'],
-        ];
-    }
-
-    public function closePaymentSuccess(): void
-    {
-        $this->paymentSuccess = null;
     }
 
     /**
@@ -447,15 +355,6 @@ class AccountsReceivable extends Component
         ];
     }
 
-    /**
-     * Balance preview shown in the payment modal while the amount is typed (negative = saldo a favor).
-     */
-    #[Computed]
-    public function balanceAfterPayment(): ?float
-    {
-        return $this->balanceAfter($this->paymentAmount);
-    }
-
     #[Computed]
     public function balanceAfterCreditNote(): ?float
     {
@@ -598,17 +497,6 @@ class AccountsReceivable extends Component
         return $item->sold_by_weight ? Quantity::kilosForInput($quantity) : (string) $quantity;
     }
 
-    protected function balanceAfter(string $typed): ?float
-    {
-        $amount = Pricing::parse($typed);
-
-        if (! $this->selectedProducer || $amount === null) {
-            return null;
-        }
-
-        return round((float) $this->selectedProducer->balance - $amount, 2);
-    }
-
     /**
      * "Nuevo saldo: $ 1.500,00." or "Saldo a favor: $ 200,00." for the alerts.
      */
@@ -638,6 +526,17 @@ class AccountsReceivable extends Component
     {
         $this->alert = $message;
         $this->alertType = $type;
+    }
+
+    protected function beforeOpeningPayment(): void
+    {
+        $this->closeModals();
+    }
+
+    protected function afterPaymentRegistered(): void
+    {
+        $this->forgetProducerCaches();
+        $this->alert = null;
     }
 
     protected function forgetProducerCaches(): void

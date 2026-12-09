@@ -110,4 +110,14 @@ class CashSession extends Model
     {
         return $this->hasMany(Sale::class);
     }
+
+    /**
+     * Account payments taken at the mostrador while this caja was open.
+     *
+     * @return HasMany<Payment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
 }

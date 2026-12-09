@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['producer_id', 'amount', 'payment_method', 'notes', 'user_id'])]
+#[Fillable(['producer_id', 'amount', 'payment_method', 'notes', 'user_id', 'cash_session_id'])]
 class Payment extends Model
 {
     /** @use HasFactory<PaymentFactory> */
@@ -80,5 +80,15 @@ class Payment extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The caja of the mostrador where the payment was taken (none when registered in administración).
+     *
+     * @return BelongsTo<CashSession, $this>
+     */
+    public function cashSession(): BelongsTo
+    {
+        return $this->belongsTo(CashSession::class);
     }
 }

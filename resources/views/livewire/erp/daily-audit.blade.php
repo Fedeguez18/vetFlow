@@ -156,6 +156,9 @@
                             @foreach ($row['by_method'] as $method => $amount)
                                 <span class="block text-xs text-slate-500">{{ $methods[$method] ?? $method }}: {{ $money($amount) }}</span>
                             @endforeach
+                            @foreach ($row['payments'] as $method => $amount)
+                                <span class="block text-xs text-emerald-700">Cobro cta. cte. {{ $methods[$method] ?? $method }}: {{ $money($amount) }}</span>
+                            @endforeach
                         </td>
                         <td class="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-800">{{ $money($row['expected']) }}</td>
                         <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-800">

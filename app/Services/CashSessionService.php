@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\CashSessionException;
 use App\Models\CashSession;
+use App\Models\Payment;
 use App\Models\PosTerminal;
 use App\Models\Sale;
 use App\Models\User;
@@ -166,13 +167,14 @@ class CashSessionService
     }
 
     /**
-     * Opening amount plus the cash sales of the caja.
+     * Opening amount plus the cash sales of the caja and the account payments taken there in cash.
      */
     public function expectedCash(CashSession $cashSession): float
     {
         $cashSales = (float) $cashSession->sales()->where('type', 'contado')->where('payment_method', 'efectivo')->sum('total');
+        $cashPayments = (float) $cashSession->payments()->where('payment_method', 'efectivo')->sum('amount');
 
-        return round((float) $cashSession->opening_amount + $cashSales, 2);
+        return round((float) $cashSession->opening_amount + $cashSales + $cashPayments, 2);
     }
 
     public function review(CashSession $cashSession, User $admin): void
@@ -188,7 +190,9 @@ class CashSessionService
      * Cajas that were open at some point of the day, with what was sold in each by method
      * (remitos as cuenta corriente: they don't bring money in).
      *
-     * @return Collection<int, array{session: CashSession, by_method: array<string, float>, sales: int, expected: float}>
+     * Account payments taken at the mostrador go apart, by method.
+     *
+     * @return Collection<int, array{session: CashSession, by_method: array<string, float>, sales: int, payments: array<string, float>, expected: float}>
      */
     public function forDay(CarbonImmutable $day): Collection
     {
@@ -207,13 +211,21 @@ class CashSessionService
             ->get()
             ->groupBy('cash_session_id');
 
-        return $sessions->map(function (CashSession $session) use ($totals) {
+        $payments = Payment::query()
+            ->whereIn('cash_session_id', $sessions->modelKeys())
+            ->selectRaw('cash_session_id, payment_method, sum(amount) as amount')
+            ->groupBy('cash_session_id', 'payment_method')
+            ->get()
+            ->groupBy('cash_session_id');
+
+        return $sessions->map(function (CashSession $session) use ($totals, $payments) {
             $rows = $totals->get($session->id, collect());
 
             return [
                 'session' => $session,
                 'by_method' => $rows->mapWithKeys(fn ($row) => [$row->method ?? 'sin_registrar' => round((float) $row->amount, 2)])->sortDesc()->all(),
                 'sales' => (int) $rows->sum('sales'),
+                'payments' => $payments->get($session->id, collect())->mapWithKeys(fn ($row) => [$row->payment_method => round((float) $row->amount, 2)])->sortDesc()->all(),
                 'expected' => $session->isOpen() ? $this->expectedCash($session) : (float) $session->expected_cash,
             ];
         });

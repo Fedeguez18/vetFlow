@@ -24,10 +24,11 @@ class PaymentService
      * Register a full or partial payment from a producer: lower the balance and settle the
      * oldest unpaid remitos first. Whatever exceeds the debt stays as saldo a favor (negative
      * balance) and is applied to the next remito. Amounts are handled in cents to avoid rounding drift.
+     * A payment taken at the mostrador carries its caja: cash ones count in that caja's arqueo.
      *
      * @throws PaymentException
      */
-    public function register(int $producerId, float $amount, string $method, ?string $notes = null, ?int $userId = null): Payment
+    public function register(int $producerId, float $amount, string $method, ?string $notes = null, ?int $userId = null, ?int $cashSessionId = null): Payment
     {
         $cents = $this->cents($amount);
 
@@ -35,7 +36,7 @@ class PaymentService
             throw new PaymentException('Elegí un medio de pago válido.');
         }
 
-        return DB::transaction(function () use ($producerId, $cents, $method, $notes, $userId) {
+        return DB::transaction(function () use ($producerId, $cents, $method, $notes, $userId, $cashSessionId) {
             $producer = $this->lockActiveProducer($producerId);
 
             $payment = $producer->payments()->create([
@@ -43,6 +44,7 @@ class PaymentService
                 'payment_method' => $method,
                 'notes' => trim((string) $notes) ?: null,
                 'user_id' => $userId,
+                'cash_session_id' => $cashSessionId,
             ]);
 
             $this->credit($producer, $cents);
