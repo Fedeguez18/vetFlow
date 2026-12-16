@@ -2,17 +2,19 @@
 
 namespace App\Services;
 
+use App\Models\Fee;
 use App\Models\Producer;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use Closure;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Unpaid remitos follow the price of the day. When a product changes price, every unpaid remito that
- * carries it is revalued: only its pending part, because what was already paid was paid at the old price.
- * A remito of $ 1.000 with $ 500 paid whose goods go up 20% owes $ 600, not $ 700. Each line change is
- * recorded as a RemitoPriceUpdate and added to the remito total and to the producer's balance.
+ * Unpaid remitos follow the price of the day. When a product or a catalog honorario changes price, every
+ * unpaid remito that carries it is revalued: only its pending part, because what was already paid was paid
+ * at the old price. A remito of $ 1.000 with $ 500 paid whose goods go up 20% owes $ 600, not $ 700. Each
+ * line change is recorded as a RemitoPriceUpdate and added to the remito total and to the producer's balance.
  * Only increases are applied: a price drop leaves the remito at what it already owes, and a later rise is
  * applied only once it goes above the price the line already carries.
  */
@@ -26,10 +28,40 @@ class RemitoRepricingService
      */
     public function syncProduct(int $productId, ?int $userId = null): int
     {
+        return $this->sync('product_id', $productId, $userId, function () use ($productId): ?Closure {
+            $price = Product::query()->whereKey($productId)->value('price');
+
+            return $price === null ? null : fn (SaleItem $item) => round((float) $price, 2);
+        });
+    }
+
+    /**
+     * Raise the unpaid remitos that carry the catalog honorario to its current price. A line charged at a
+     * different price than the catalog's (a farther estancia, a discount) keeps that proportion.
+     *
+     * @return int remitos updated
+     */
+    public function syncFee(int $feeId, ?int $userId = null): int
+    {
+        return $this->sync('fee_id', $feeId, $userId, function () use ($feeId): ?Closure {
+            $price = Fee::query()->whereKey($feeId)->value('price');
+
+            return $price === null ? null : fn (SaleItem $item) => (float) $item->catalog_price > 0
+                ? round((float) $item->unit_price * (float) $price / (float) $item->catalog_price, 2)
+                : round((float) $price, 2);
+        });
+    }
+
+    /**
+     * @param  'product_id'|'fee_id'  $column
+     * @param  Closure(): (Closure(SaleItem): float)|null  $targetPrice  read under the producer lock
+     */
+    protected function sync(string $column, int $id, ?int $userId, Closure $targetPrice): int
+    {
         $producerIds = Sale::query()
             ->where('type', 'remito')
             ->whereIn('status', Sale::UNPAID_STATUSES)
-            ->whereHas('saleItems', fn ($query) => $query->where('product_id', $productId))
+            ->whereHas('saleItems', fn ($query) => $query->where($column, $id))
             ->distinct()
             ->orderBy('producer_id')
             ->pluck('producer_id');
@@ -37,7 +69,7 @@ class RemitoRepricingService
         $updated = 0;
 
         foreach ($producerIds as $producerId) {
-            $updated += DB::transaction(fn () => $this->syncProducer((int) $producerId, $productId, $userId));
+            $updated += DB::transaction(fn () => $this->syncProducer((int) $producerId, $column, $id, $userId, $targetPrice));
         }
 
         return $updated;
@@ -46,19 +78,21 @@ class RemitoRepricingService
     /**
      * Revalue one producer's remitos under the producer lock, the same lock payments and checkouts take
      * before touching the account.
+     *
+     * @param  Closure(): (Closure(SaleItem): float)|null  $targetPrice
      */
-    protected function syncProducer(int $producerId, int $productId, ?int $userId): int
+    protected function syncProducer(int $producerId, string $column, int $id, ?int $userId, Closure $targetPrice): int
     {
         $producer = Producer::query()->lockForUpdate()->find($producerId);
-        $price = Product::query()->whereKey($productId)->value('price');
+        $target = $targetPrice();
 
-        if (! $producer || $price === null) {
+        if (! $producer || ! $target) {
             return 0;
         }
 
         $remitos = $producer->sales()
             ->unpaidRemitos()
-            ->whereHas('saleItems', fn ($query) => $query->where('product_id', $productId))
+            ->whereHas('saleItems', fn ($query) => $query->where($column, $id))
             ->lockForUpdate()
             ->with('saleItems.priceUpdates')
             ->get();
@@ -67,7 +101,8 @@ class RemitoRepricingService
         $balanceCents = 0;
 
         foreach ($remitos as $sale) {
-            $deltaCents = $this->reprice($sale, $productId, round((float) $price, 2), $userId);
+            $lines = $sale->saleItems->filter(fn (SaleItem $item) => (int) $item->{$column} === $id);
+            $deltaCents = $this->reprice($sale, $lines, $target, $userId);
 
             if ($deltaCents !== null) {
                 $updated++;
@@ -85,14 +120,14 @@ class RemitoRepricingService
     /**
      * Move the remito's pending debt by the change in value of its goods and record each line's update.
      *
+     * @param  iterable<int, SaleItem>  $lines  the lines that follow the changed price
+     * @param  Closure(SaleItem): float  $target
      * @return int|null cents added to the debt, null when nothing changed.
      */
-    protected function reprice(Sale $sale, int $productId, float $price, ?int $userId): ?int
+    protected function reprice(Sale $sale, iterable $lines, Closure $target, ?int $userId): ?int
     {
         // Goods given back in a credit note are no longer owed, so they don't follow the price.
-        $changed = $sale->saleItems->filter(
-            fn (SaleItem $item) => (int) $item->product_id === $productId && $item->remainingQuantity() > 0 && $price > round($item->currentPrice(), 2)
-        );
+        $changed = collect($lines)->filter(fn (SaleItem $item) => $item->remainingQuantity() > 0 && $target($item) > round($item->currentPrice(), 2));
 
         $totalCents = $this->cents($sale->total);
         $paidCents = $this->cents($sale->paid);
@@ -104,7 +139,7 @@ class RemitoRepricingService
         }
 
         $amounts = $changed->map(
-            fn (SaleItem $item) => (int) round($pendingCents * ($item->keptValueAt($price) - $item->keptValueAt($item->currentPrice())) / $value)
+            fn (SaleItem $item) => (int) round($pendingCents * ($item->keptValueAt($target($item)) - $item->keptValueAt($item->currentPrice())) / $value)
         );
 
         foreach ($changed as $key => $item) {
@@ -112,7 +147,7 @@ class RemitoRepricingService
                 'producer_id' => $sale->producer_id,
                 'sale_item_id' => $item->id,
                 'previous_price' => $item->currentPrice(),
-                'new_price' => $price,
+                'new_price' => $target($item),
                 'amount' => $amounts[$key] / 100,
                 'user_id' => $userId,
             ]);

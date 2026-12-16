@@ -138,8 +138,8 @@ class AccountDocumentService
     }
 
     /**
-     * One printable line per sale item: code, date, detail, quantity, net unit price and net subtotal.
-     * Items sold by weight print their quantity in kg next to the price per kg. Below them, one line per
+     * One printable line per sale item: code, date (of the work, for honorarios from the module), detail,
+     * quantity, net unit price and net subtotal. Items sold by weight print their quantity in kg next to the price per kg. Below them, one line per
      * price update of the unpaid part, so the lines add up to the current total of the remito.
      *
      * @param  Collection<int, Sale>  $sales
@@ -164,7 +164,7 @@ class AccountDocumentService
             $perKg = $item->sold_by_weight ? '/kg' : '';
 
             return [
-                'code' => (string) ($item->product?->sku ?? $item->product_id),
+                'code' => $item->isFee() ? 'HON' : (string) ($item->product?->sku ?? $item->product_id),
                 'date' => $update->created_at->format('d/m/Y'),
                 'voucher' => $sale->voucher_number,
                 'detail' => 'Act. precio '.$item->name().' ('.Pricing::money($net($update->previous_price)).$perKg.' → '.Pricing::money($net($update->new_price)).$perKg.')',
@@ -192,7 +192,7 @@ class AccountDocumentService
 
             return [
                 'code' => $item->isFee() ? 'HON' : (string) ($item->product?->sku ?? $item->product_id),
-                'date' => $sale->created_at->format('d/m/Y'),
+                'date' => ($item->performed_on ?? $sale->created_at)->format('d/m/Y'),
                 'voucher' => $sale->voucher_number,
                 'detail' => $item->name(),
                 'quantity' => $quantity,

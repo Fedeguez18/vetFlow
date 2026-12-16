@@ -20,6 +20,7 @@
         $tabs = $user?->can('admin') ? [
             ['label' => 'Inventario & Lotes', 'route' => 'erp.inventory'],
             ['label' => 'Cuentas Corrientes & Remitos', 'route' => 'erp.accounts'],
+            ['label' => ($pendingFees = \App\Models\FeeCharge::query()->distinct()->count('producer_id')) ? "Honorarios ({$pendingFees})" : 'Honorarios', 'route' => 'erp.fees'],
             ['label' => 'Auditoría & Caja', 'route' => 'erp.audit'],
             ['label' => 'Proveedores', 'route' => 'erp.suppliers'],
             ['label' => 'Rubros', 'route' => 'erp.categories'],

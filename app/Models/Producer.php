@@ -144,6 +144,16 @@ class Producer extends Model
     }
 
     /**
+     * Honorarios loaded to the account and not yet sent in a remito.
+     *
+     * @return HasMany<FeeCharge, $this>
+     */
+    public function feeCharges(): HasMany
+    {
+        return $this->hasMany(FeeCharge::class);
+    }
+
+    /**
      * Price updates applied to the producer's unpaid remitos.
      *
      * @return HasMany<RemitoPriceUpdate, $this>

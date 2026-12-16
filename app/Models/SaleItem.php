@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['sale_id', 'product_id', 'description', 'quantity', 'returned_quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
+#[Fillable(['sale_id', 'product_id', 'description', 'fee_id', 'catalog_price', 'performed_on', 'quantity', 'returned_quantity', 'sold_by_weight', 'unit_price', 'subtotal'])]
 class SaleItem extends Model
 {
     /** @use HasFactory<SaleItemFactory> */
@@ -55,6 +55,8 @@ class SaleItem extends Model
             'sold_by_weight' => 'boolean',
             'unit_price' => 'decimal:2',
             'subtotal' => 'decimal:2',
+            'catalog_price' => 'decimal:2',
+            'performed_on' => 'date',
         ];
     }
 
@@ -139,6 +141,16 @@ class SaleItem extends Model
     public function creditNoteItems(): HasMany
     {
         return $this->hasMany(CreditNoteItem::class);
+    }
+
+    /**
+     * The catalog honorario the line came from, if any.
+     *
+     * @return BelongsTo<Fee, $this>
+     */
+    public function fee(): BelongsTo
+    {
+        return $this->belongsTo(Fee::class);
     }
 
     /**
