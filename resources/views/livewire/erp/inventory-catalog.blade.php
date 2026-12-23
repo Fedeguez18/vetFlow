@@ -258,18 +258,18 @@
                                 </span>
                             </td>
                             <td class="whitespace-nowrap px-3 2xl:px-5 py-4 text-center">
-                                @if ($product->sold_by_weight)
-                                    {{-- Loose food has no stock of its own: it is sold from its closed bags. --}}
-                                    <span class="rounded-md px-2 py-1 text-[11px] font-bold uppercase tabular-nums ring-1 ring-inset {{ $stockBadges[$product->stock_status] }}" title="Se descuenta de la bolsa cerrada; al vender se abre una sola">
-                                        {{ $product->bags->isEmpty() ? 'Sin bolsa vinculada' : 'De la bolsa' }}
+                                @if ($product->isLoose())
+                                    {{-- Loose products have no stock of their own: they are sold from their closed bags or boxes. --}}
+                                    <span class="rounded-md px-2 py-1 text-[11px] font-bold uppercase tabular-nums ring-1 ring-inset {{ $stockBadges[$product->stock_status] }}" title="Se descuenta de la {{ $product->containerName() }} cerrada; al vender se abre una sola">
+                                        {{ $product->bags->isEmpty() ? "Sin {$product->containerName()} vinculada" : "De la {$product->containerName()}" }}
                                     </span>
                                     @if ($product->openBagStock() > 0)
-                                        <span class="mt-1 block text-[11px] text-slate-500">Abierta: {{ $product->formatQuantity($product->openBagStock()) }}</span>
+                                        <span class="mt-1 block text-[11px] text-slate-500">Abierta: {{ $product->formatLooseQuantity($product->openBagStock()) }}</span>
                                     @endif
                                 @else
                                     <span class="rounded-md px-2 py-1 text-[11px] font-bold uppercase tabular-nums ring-1 ring-inset {{ $stockBadges[$product->stock_status] }}" title="Mínimo {{ $product->formatQuantity($product->min_stock) }}">Stock {{ $product->formatQuantity($product->stock) }}</span>
                                     @if ($product->bulkProduct?->openBagStock() > 0)
-                                        <span class="mt-1 block text-[11px] text-slate-500">+ {{ $product->bulkProduct->formatQuantity($product->bulkProduct->openBagStock()) }} abierta</span>
+                                        <span class="mt-1 block text-[11px] text-slate-500">+ {{ $product->bulkProduct->formatLooseQuantity($product->bulkProduct->openBagStock()) }} abierta</span>
                                     @endif
                                 @endif
                             </td>
@@ -297,28 +297,28 @@
                                         <button
                                             type="button"
                                             wire:click="finishOpenBag({{ $product->id }})"
-                                            wire:confirm="¿Se terminó la bolsa abierta de «{{ $product->name }}»? Los {{ $product->formatQuantity($product->openBagStock()) }} que figuran pasan a merma y la próxima venta abre una bolsa nueva."
+                                            wire:confirm="¿Se terminó la {{ $product->containerName() }} abierta de «{{ $product->name }}»? Lo que figura ({{ $product->formatLooseQuantity($product->openBagStock()) }}) pasa a merma y la próxima venta abre una {{ $product->containerName() }} nueva."
                                             wire:loading.attr="disabled"
                                             wire:target="finishOpenBag({{ $product->id }})"
                                             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
                                         >
-                                            Terminar bolsa
+                                            Terminar {{ $product->containerName() }}
                                         </button>
                                     @endif
                                     @if ($product->canBeOpened())
                                         <button
                                             type="button"
                                             wire:click="openBag({{ $product->id }})"
-                                            wire:confirm="¿Abrir una bolsa de «{{ $product->name }}»? Se descuenta 1 bolsa y se suman {{ \App\Support\Quantity::format($product->bag_weight_grams, true) }} al suelto."
+                                            wire:confirm="¿Abrir una {{ $product->bulkProduct->containerName() }} de «{{ $product->name }}»? Se descuenta 1 {{ $product->bulkProduct->containerName() }} y se suman {{ $product->bulkProduct->formatLooseQuantity($product->contentsFor($product->bulkProduct)) }} al suelto."
                                             wire:loading.attr="disabled"
                                             wire:target="openBag({{ $product->id }})"
                                             @disabled($product->stock < 1)
                                             class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-amber-800 hover:border-amber-300 hover:bg-amber-100 disabled:opacity-40"
                                         >
-                                            Abrir bolsa
+                                            Abrir {{ $product->bulkProduct->containerName() }}
                                         </button>
                                     @endif
-                                    @unless ($product->sold_by_weight)
+                                    @unless ($product->isLoose())
                                     <button
                                         type="button"
                                         wire:click="$dispatch('product-restock', { productId: {{ $product->id }} })"
@@ -412,7 +412,7 @@
                         Se va a <span class="font-semibold">eliminar definitivamente</span> el artículo con su stock, lotes, movimientos e historial de precios. Esta acción no se puede deshacer.
                     </div>
                     @if ($deleting->bags()->exists())
-                        <p class="text-sm text-amber-700">Hay bolsas cerradas que se abren en este suelto: van a quedar sin suelto vinculado.</p>
+                        <p class="text-sm text-amber-700">Hay {{ $deleting->containerName() }}s cerradas que se abren en este suelto: van a quedar sin suelto vinculado.</p>
                     @endif
                 @endif
 

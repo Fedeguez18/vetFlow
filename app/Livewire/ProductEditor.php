@@ -120,9 +120,13 @@ class ProductEditor extends Component
         };
 
         if ($property === 'form.sold_by_weight' && $this->form->sold_by_weight) {
-            $this->form->tracks_expiry = false;
-            $this->form->bulk_product_id = null;
-            $this->form->bag_weight = '';
+            $this->form->sold_by_unit = false;
+            $this->form->clearContainerFields();
+        }
+
+        if ($property === 'form.sold_by_unit' && $this->form->sold_by_unit) {
+            $this->form->sold_by_weight = false;
+            $this->form->clearContainerFields();
         }
 
         if ($property === 'form.tracks_expiry' && $this->form->tracks_expiry && $this->form->lots === []) {
@@ -268,16 +272,16 @@ class ProductEditor extends Component
     }
 
     /**
-     * Loose products a closed bag can be opened into.
+     * Loose products a closed bag or box can be opened into.
      */
     #[Computed]
     public function bulkProducts(): Collection
     {
         return Product::query()
-            ->where('sold_by_weight', true)
+            ->where(fn ($query) => $query->where('sold_by_weight', true)->orWhere('sold_by_unit', true))
             ->when($this->form->product, fn ($query, $product) => $query->whereKeyNot($product->id))
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'sold_by_unit']);
     }
 
     #[Computed]

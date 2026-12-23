@@ -48,11 +48,18 @@ class ProductForm extends Form
     public bool $sold_by_weight = false;
 
     /**
-     * Closed bag: the loose product it is poured into when opened, and its net kilos.
+     * Loose product sold by unit: price per unit, sold from its closed boxes (no stock of its own).
+     */
+    public bool $sold_by_unit = false;
+
+    /**
+     * Closed bag or box: the loose product it goes into when opened, and its net kilos or its units.
      */
     public ?int $bulk_product_id = null;
 
     public string $bag_weight = '';
+
+    public string $units_per_box = '';
 
     public string $initial_stock = '0';
 
@@ -82,8 +89,10 @@ class ProductForm extends Form
         $this->price = self::plain($product->price);
         $this->tracks_expiry = $product->tracks_expiry;
         $this->sold_by_weight = $product->sold_by_weight;
+        $this->sold_by_unit = $product->sold_by_unit;
         $this->bulk_product_id = $product->bulk_product_id;
         $this->bag_weight = $product->bag_weight_grams ? Quantity::kilos($product->bag_weight_grams) : '';
+        $this->units_per_box = (string) $product->units_per_box;
         $this->min_stock = (string) $product->min_stock;
         $this->is_active = $product->is_active;
         $this->lots = [];
@@ -92,6 +101,31 @@ class ProductForm extends Form
     public function isEditing(): bool
     {
         return $this->product !== null;
+    }
+
+    public function isLoose(): bool
+    {
+        return $this->sold_by_weight || $this->sold_by_unit;
+    }
+
+    /**
+     * Loose products have no stock, lots nor closed bag or box of their own.
+     */
+    public function clearContainerFields(): void
+    {
+        $this->tracks_expiry = false;
+        $this->bulk_product_id = null;
+        $this->bag_weight = '';
+        $this->units_per_box = '';
+    }
+
+    /**
+     * The chosen loose product is sold by unit, so this is a closed box (and not a bag).
+     */
+    protected function opensByUnit(): bool
+    {
+        return ! $this->isLoose() && $this->bulk_product_id !== null
+            && Product::query()->whereKey($this->bulk_product_id)->where('sold_by_unit', true)->exists();
     }
 
     /**
@@ -157,6 +191,7 @@ class ProductForm extends Form
     public function rules(): array
     {
         $creating = ! $this->isEditing();
+        $opensByUnit = $this->opensByUnit();
 
         return [
             'barcode' => ['nullable', 'string', 'max:64', Rule::unique('products', 'barcode')->ignore($this->product?->id)],
@@ -173,14 +208,18 @@ class ProductForm extends Form
             'markup_percent' => ['required', 'numeric', 'min:-100'],
             'vat_percent' => ['required', 'numeric', 'min:0'],
             'price' => ['required', 'numeric', 'gt:0'],
-            // Loose food is weighed out of opened bags: it has no lots of its own.
-            'tracks_expiry' => ['boolean', $this->sold_by_weight ? 'declined' : 'nullable'],
+            // Loose products come out of opened bags or boxes: they have no lots of their own.
+            'tracks_expiry' => ['boolean', $this->isLoose() ? 'declined' : 'nullable'],
             'sold_by_weight' => ['boolean'],
-            'bulk_product_id' => $this->sold_by_weight ? ['nullable'] : ['nullable', 'integer', Rule::exists('products', 'id')->where('sold_by_weight', true)->whereNot('id', $this->product?->id)],
-            'bag_weight' => ! $this->sold_by_weight && $this->bulk_product_id ? ['required', 'numeric', 'gt:0', 'max:1000'] : ['nullable'],
-            'min_stock' => $this->sold_by_weight ? ['nullable'] : ['required', 'integer', 'min:0'],
+            'sold_by_unit' => ['boolean', $this->sold_by_weight ? 'declined' : 'nullable'],
+            'bulk_product_id' => $this->isLoose() ? ['nullable'] : ['nullable', 'integer', Rule::exists('products', 'id')
+                ->where(fn ($query) => $query->where('sold_by_weight', true)->orWhere('sold_by_unit', true))
+                ->whereNot('id', $this->product?->id)],
+            'units_per_box' => $opensByUnit ? ['required', 'integer', 'min:1', 'max:100000'] : ['nullable'],
+            'bag_weight' => ! $this->isLoose() && $this->bulk_product_id && ! $opensByUnit ? ['required', 'numeric', 'gt:0', 'max:1000'] : ['nullable'],
+            'min_stock' => $this->isLoose() ? ['nullable'] : ['required', 'integer', 'min:0'],
             'is_active' => ['boolean'],
-            'initial_stock' => $creating && ! $this->tracks_expiry && ! $this->sold_by_weight ? ['required', 'integer', 'min:0'] : ['nullable'],
+            'initial_stock' => $creating && ! $this->tracks_expiry && ! $this->isLoose() ? ['required', 'integer', 'min:0'] : ['nullable'],
             'lots' => ['array'],
             'lots.*.lot_number' => $creating && $this->tracks_expiry ? ['required', 'string', 'max:60', 'distinct:ignore_case'] : ['nullable'],
             'lots.*.quantity' => $creating && $this->tracks_expiry ? ['required', 'integer', 'min:1'] : ['nullable'],
@@ -199,8 +238,12 @@ class ProductForm extends Form
             'sku.required' => 'El código es obligatorio.',
             'category_id.required' => 'Elegí el rubro.',
             'supplier_id.exists' => 'Ese proveedor está dado de baja.',
-            'tracks_expiry.declined' => 'Un artículo suelto por kilo no maneja lotes: los lotes van en la bolsa cerrada.',
-            'bulk_product_id.exists' => 'Elegí un artículo que se venda suelto por kilo.',
+            'tracks_expiry.declined' => 'Un artículo suelto no maneja lotes: los lotes van en la bolsa o caja cerrada.',
+            'bulk_product_id.exists' => 'Elegí un artículo que se venda suelto.',
+            'sold_by_unit.declined' => 'Elegí una sola forma de venta suelta: por peso o por unidad.',
+            'units_per_box.required' => 'Indicá cuántas unidades trae la caja.',
+            'units_per_box.min' => 'Tiene que ser mayor a cero.',
+            'units_per_box.max' => 'No puede superar las 100.000 unidades.',
             'bag_weight.required' => 'Indicá cuántos kilos trae la bolsa.',
             'bag_weight.gt' => 'Tiene que ser mayor a cero.',
             'bag_weight.max' => 'No puede superar los 1000 kg.',
@@ -231,13 +274,13 @@ class ProductForm extends Form
             $this->{$field} = $value === null ? trim($this->{$field}) : self::plain($value);
         }
 
-        if ($this->sold_by_weight) {
-            // Loose food has no stock of its own: it is taken from its closed bags.
+        $this->units_per_box = trim($this->units_per_box);
+
+        if ($this->isLoose()) {
+            // Loose products have no stock of their own: it is taken from their closed bags or boxes.
             $this->initial_stock = '0';
             $this->min_stock = '0';
-            $this->tracks_expiry = false;
-            $this->bulk_product_id = null;
-            $this->bag_weight = '';
+            $this->clearContainerFields();
         }
 
         $this->barcode = trim($this->barcode);
@@ -251,6 +294,8 @@ class ProductForm extends Form
      */
     public function attributes(): array
     {
+        $opensByUnit = $this->opensByUnit();
+
         return [
             'barcode' => $this->barcode !== '' ? $this->barcode : null,
             'sku' => $this->sku !== '' ? $this->sku : null,
@@ -264,19 +309,21 @@ class ProductForm extends Form
             'price' => round((float) $this->price, 2),
             'tracks_expiry' => $this->tracks_expiry,
             'sold_by_weight' => $this->sold_by_weight,
-            'bulk_product_id' => $this->sold_by_weight ? null : $this->bulk_product_id,
-            'bag_weight_grams' => ! $this->sold_by_weight && $this->bulk_product_id ? Quantity::gramsFromKilos($this->bag_weight) : null,
-            'min_stock' => $this->sold_by_weight ? 0 : (int) $this->min_stock,
+            'sold_by_unit' => $this->sold_by_unit,
+            'bulk_product_id' => $this->isLoose() ? null : $this->bulk_product_id,
+            'units_per_box' => $opensByUnit ? (int) $this->units_per_box : null,
+            'bag_weight_grams' => ! $this->isLoose() && $this->bulk_product_id && ! $opensByUnit ? Quantity::gramsFromKilos($this->bag_weight) : null,
+            'min_stock' => $this->isLoose() ? 0 : (int) $this->min_stock,
             'is_active' => $this->is_active,
         ];
     }
 
     /**
-     * Initial stock to load on create; loose food starts empty and is filled by opening its bags.
+     * Initial stock to load on create; loose products start empty and are filled by opening their bags or boxes.
      */
     public function initialStockQuantity(): int
     {
-        return $this->sold_by_weight ? 0 : (int) $this->initial_stock;
+        return $this->isLoose() ? 0 : (int) $this->initial_stock;
     }
 
     /**

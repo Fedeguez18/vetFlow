@@ -99,9 +99,10 @@ class StockService
     public const BAG_WASTE_TOLERANCE_PERCENT = 5;
 
     /**
-     * Open a closed bag: one bag leaves its stock (from the lot that expires first when it tracks expiry)
-     * and its kilos go into the loose product sold by weight, both as traceable movements. A small rest of
-     * the previous open bag (under BAG_WASTE_TOLERANCE_PERCENT) is written off as waste first.
+     * Open a closed bag or box: one leaves its stock (from the lot that expires first when it tracks expiry)
+     * and its kilos or units go into the loose product, both as traceable movements. A small rest of the
+     * previous open bag (under BAG_WASTE_TOLERANCE_PERCENT) is written off as waste first; units are exact,
+     * so what is left of an open box is always kept.
      *
      * @return array{bag: StockMovement, bulk: StockMovement, waste: StockMovement|null}
      *
@@ -117,9 +118,12 @@ class StockService
             $bag = $locked->get($bag->id);
             $bulk = $locked->get((int) $bag?->bulk_product_id);
 
-            if (! $bag || ! $bag->canBeOpened() || ! $bulk || ! $bulk->sold_by_weight) {
-                throw new StockException('Este artículo no tiene configurado un suelto por kilo al que abrir la bolsa.');
+            if (! $bag || ! $bag->canBeOpened() || ! $bulk || ! $bulk->isLoose() || $bag->contentsFor($bulk) < 1) {
+                throw new StockException('Este artículo no tiene configurado un suelto al que abrir la bolsa o caja.');
             }
+
+            $container = $bulk->containerName();
+            $contents = $bag->contentsFor($bulk);
 
             $lot = null;
 
@@ -127,25 +131,25 @@ class StockService
                 $lot = $bag->lots()->sellable()->orderBy('expiration_date')->orderBy('id')->lockForUpdate()->first();
 
                 if (! $lot) {
-                    throw new StockException("No hay bolsas vigentes de {$bag->name} para abrir.");
+                    throw new StockException("No hay {$container}s vigentes de {$bag->name} para abrir.");
                 }
 
                 $lot->decrement('quantity');
                 $bag->syncStockFromLots();
             } else {
                 if ($bag->stock < 1) {
-                    throw new StockException("No hay bolsas de {$bag->name} en stock.");
+                    throw new StockException("No hay {$container}s de {$bag->name} en stock.");
                 }
 
                 $bag->decrement('stock');
             }
 
             $rest = (int) $bulk->stock;
-            $waste = $rest > 0 && $rest * 100 < $bag->bag_weight_grams * self::BAG_WASTE_TOLERANCE_PERCENT
+            $waste = $bulk->sold_by_weight && $rest > 0 && $rest * 100 < $contents * self::BAG_WASTE_TOLERANCE_PERCENT
                 ? $this->writeOffOpenBag($bulk, "Merma de bolsa: resto de {$bulk->formatQuantity($rest)} al abrir otra", $userId)
                 : null;
 
-            $bulk->increment('stock', $bag->bag_weight_grams);
+            $bulk->increment('stock', $contents);
 
             return [
                 'waste' => $waste,
@@ -154,14 +158,14 @@ class StockService
                     'lot_id' => $lot?->id,
                     'type' => 'egreso',
                     'quantity' => -1,
-                    'reason' => "Bolsa abierta: pasó a {$bulk->name}",
+                    'reason' => ucfirst($container)." abierta: pasó a {$bulk->name}",
                     'user_id' => $userId,
                 ]),
                 'bulk' => StockMovement::create([
                     'product_id' => $bulk->id,
                     'type' => 'ingreso',
-                    'quantity' => $bag->bag_weight_grams,
-                    'reason' => "Bolsa abierta de {$bag->name}",
+                    'quantity' => $contents,
+                    'reason' => ucfirst($container)." abierta de {$bag->name}",
                     'user_id' => $userId,
                 ]),
             ];
@@ -169,8 +173,8 @@ class StockService
     }
 
     /**
-     * The open bag of a loose product ran out although the system still shows some grams (or it was
-     * thrown away): the rest goes out as waste and the next sale opens a new bag.
+     * The open bag or box of a loose product ran out although the system still shows something left (or it
+     * was thrown away): the rest goes out as waste and the next sale opens a new one.
      *
      * @throws StockException
      */
@@ -179,16 +183,16 @@ class StockService
         return DB::transaction(function () use ($loose, $userId) {
             $loose = Product::query()->lockForUpdate()->findOrFail($loose->id);
 
-            if (! $loose->sold_by_weight || $loose->stock <= 0) {
-                throw new StockException("{$loose->name} no tiene una bolsa abierta.");
+            if (! $loose->isLoose() || $loose->stock <= 0) {
+                throw new StockException("{$loose->name} no tiene una {$loose->containerName()} abierta.");
             }
 
-            return $this->writeOffOpenBag($loose, "Merma de bolsa: se terminó con {$loose->formatQuantity($loose->stock)} sin vender", $userId);
+            return $this->writeOffOpenBag($loose, "Merma de {$loose->containerName()}: se terminó con {$loose->formatLooseQuantity($loose->stock)} sin vender", $userId);
         });
     }
 
     /**
-     * Take the whole rest of the open bag out of a (locked) loose product as an "egreso".
+     * Take the whole rest of the open bag or box out of a (locked) loose product as an "egreso".
      */
     protected function writeOffOpenBag(Product $loose, string $reason, ?int $userId): StockMovement
     {
@@ -272,9 +276,14 @@ class StockService
     public function consumeForSale(Product $product, int $quantity, Sale $sale, ?int $userId = null): void
     {
         $this->openBagsFor($product, $quantity, $userId);
+        $this->refreshOpenedContainer($product);
 
-        if ($product->sold_by_weight && $product->stock < $quantity) {
-            throw new StockException("Las bolsas de {$product->name} no alcanzan para {$product->formatQuantity($quantity)}.");
+        if ($product->isLoose() && $product->stock < $quantity) {
+            throw new StockException("Las {$product->containerName()}s de {$product->name} no alcanzan para {$product->formatLooseQuantity($quantity)}.");
+        }
+
+        if ($product->canBeOpened() && ! $product->tracks_expiry && $product->stock < $quantity) {
+            throw new StockException("No alcanza el stock de {$product->name}: parte se abrió para vender suelto en este mismo ticket.");
         }
 
         if ($product->tracks_expiry) {
@@ -295,6 +304,7 @@ class StockService
     public function consumeAvailableForSale(Product $product, int $quantity, Sale $sale, ?int $userId = null): int
     {
         $this->openBagsFor($product, $quantity, $userId);
+        $this->refreshOpenedContainer($product);
 
         if ($product->tracks_expiry) {
             $taken = $quantity - $this->takeFromLots($product, $quantity, $sale, $userId);
@@ -377,27 +387,36 @@ class StockService
     }
 
     /**
-     * Loose food is sold from the open bag: when what is left doesn't cover the sale, closed bags are
-     * opened (one at a time, each one a traceable movement) until it does or there are no more bags.
+     * Loose products are sold from the open bag or box: when what is left doesn't cover the sale, closed ones
+     * are opened (one at a time, each one a traceable movement) until it does or there are no more.
      */
     protected function openBagsFor(Product $product, int $quantity, ?int $userId): void
     {
-        if (! $product->sold_by_weight) {
+        if (! $product->isLoose()) {
             return;
         }
 
         while ((int) $product->stock < $quantity) {
             $bag = $product->bags()
-                ->where('bag_weight_grams', '>', 0)
                 ->orderBy('id')
                 ->get()
-                ->first(fn (Product $bag) => $bag->sellableStock() > 0);
+                ->first(fn (Product $bag) => $bag->canBeOpened() && $bag->contentsFor($product) > 0 && $bag->sellableStock() > 0);
 
             if (! $bag) {
                 return;
             }
 
             $this->openBag($bag, $userId);
+            $product->refresh();
+        }
+    }
+
+    /**
+     * A loose line of the same ticket may have opened this closed bag or box after it was loaded.
+     */
+    protected function refreshOpenedContainer(Product $product): void
+    {
+        if ($product->canBeOpened()) {
             $product->refresh();
         }
     }

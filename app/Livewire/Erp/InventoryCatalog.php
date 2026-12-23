@@ -91,7 +91,7 @@ class InventoryCatalog extends Component
 
         return [
             'total' => Product::where('is_active', true)->count(),
-            'critical_stock' => Product::where('is_active', true)->where('sold_by_weight', false)->where('stock', '<=', Product::CRITICAL_STOCK)->count(),
+            'critical_stock' => Product::where('is_active', true)->where('sold_by_weight', false)->where('sold_by_unit', false)->where('stock', '<=', Product::CRITICAL_STOCK)->count(),
             'expiring_lots' => $activeLots()->whereBetween('expiration_date', [today(), today()->addDays(60)])->count(),
             'critical_lots' => $activeLots()->whereBetween('expiration_date', [today(), today()->addDays(29)])->count(),
             'cash_today' => round((float) Sale::query()
@@ -102,7 +102,7 @@ class InventoryCatalog extends Component
     }
 
     /**
-     * Open a closed bag: one bag out, its kilos into the loose product.
+     * Open a closed bag or box: one out, its kilos or units into the loose product.
      */
     public function openBag(int $productId, StockService $stock): void
     {
@@ -117,11 +117,11 @@ class InventoryCatalog extends Component
         }
 
         unset($this->products, $this->kpis);
-        $this->dispatch('toast', message: "Se abrió una bolsa de {$bag->name}: +{$movement->product->formatQuantity($movement->quantity)} en {$movement->product->name}.");
+        $this->dispatch('toast', message: "Se abrió una {$movement->product->containerName()} de {$bag->name}: +{$movement->product->formatLooseQuantity($movement->quantity)} en {$movement->product->name}.");
     }
 
     /**
-     * The open bag of a loose product is empty: the grams the system still shows go out as waste.
+     * The open bag or box of a loose product is empty: what the system still shows goes out as waste.
      */
     public function finishOpenBag(int $productId, StockService $stock): void
     {
@@ -136,7 +136,7 @@ class InventoryCatalog extends Component
         }
 
         unset($this->products);
-        $this->dispatch('toast', message: "Bolsa de {$loose->name} terminada: {$loose->formatQuantity(-$movement->quantity)} pasaron a merma.");
+        $this->dispatch('toast', message: ucfirst($loose->containerName())." de {$loose->name} terminada: {$loose->formatLooseQuantity(-$movement->quantity)} pasaron a merma.");
     }
 
     /**
@@ -284,7 +284,7 @@ class InventoryCatalog extends Component
         $sort = array_key_exists($this->sort, Product::SORTS) ? $this->sort : 'name';
 
         return Product::query()
-            ->with(['category', 'nextLot', 'bulkProduct:id,stock,sold_by_weight', 'bags'])
+            ->with(['category', 'nextLot', 'bulkProduct:id,stock,sold_by_weight,sold_by_unit', 'bags'])
             ->withExists('saleItems')
             ->inventory($this->search, $this->categoryId, $sort)
             ->paginate(self::PER_PAGE);

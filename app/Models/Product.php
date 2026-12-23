@@ -25,8 +25,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'price',
     'tracks_expiry',
     'sold_by_weight',
+    'sold_by_unit',
     'bulk_product_id',
     'bag_weight_grams',
+    'units_per_box',
     'stock',
     'min_stock',
     'is_active',
@@ -65,7 +67,9 @@ class Product extends Model
             'price' => 'decimal:2',
             'tracks_expiry' => 'boolean',
             'sold_by_weight' => 'boolean',
+            'sold_by_unit' => 'boolean',
             'bag_weight_grams' => 'integer',
+            'units_per_box' => 'integer',
             'stock' => 'integer',
             'min_stock' => 'integer',
             'is_active' => 'boolean',
@@ -89,7 +93,7 @@ class Product extends Model
     }
 
     /**
-     * The loose (by weight) product a closed bag is poured into when it is opened.
+     * The loose product (by weight or by unit) a closed bag or box goes into when it is opened.
      *
      * @return BelongsTo<Product, $this>
      */
@@ -99,7 +103,7 @@ class Product extends Model
     }
 
     /**
-     * Closed bags that are opened into this loose product when it is sold.
+     * Closed bags or boxes that are opened into this loose product when it is sold.
      *
      * @return HasMany<Product, $this>
      */
@@ -129,11 +133,43 @@ class Product extends Model
     }
 
     /**
-     * A closed bag that can be opened into its loose product.
+     * Sold loose out of closed bags (by weight) or closed boxes (by unit), without stock of its own.
+     */
+    public function isLoose(): bool
+    {
+        return $this->sold_by_weight || $this->sold_by_unit;
+    }
+
+    /**
+     * A closed bag or box that can be opened into its loose product.
      */
     public function canBeOpened(): bool
     {
-        return ! $this->sold_by_weight && $this->bulk_product_id !== null && $this->bag_weight_grams > 0;
+        return ! $this->isLoose() && $this->bulk_product_id !== null && ($this->bag_weight_grams > 0 || $this->units_per_box > 0);
+    }
+
+    /**
+     * What one closed bag or box adds to the loose product when it is opened: grams, or units.
+     */
+    public function contentsFor(Product $loose): int
+    {
+        return (int) ($loose->sold_by_unit ? $this->units_per_box : $this->bag_weight_grams);
+    }
+
+    /**
+     * What this loose product comes out of: "caja" by unit, "bolsa" by weight.
+     */
+    public function containerName(): string
+    {
+        return $this->sold_by_unit ? 'caja' : 'bolsa';
+    }
+
+    /**
+     * Quantity of a loose product with its unit: "2,5 kg" or "12 u.".
+     */
+    public function formatLooseQuantity(int $quantity): string
+    {
+        return $this->formatQuantity($quantity).($this->sold_by_unit ? ' u.' : '');
     }
 
     /**
@@ -234,8 +270,8 @@ class Product extends Model
      */
     public function getStockStatusAttribute(): string
     {
-        // Loose food has no stock of its own: the alert belongs to its closed bags.
-        if ($this->sold_by_weight) {
+        // Loose products have no stock of their own: the alert belongs to their closed bags or boxes.
+        if ($this->isLoose()) {
             return $this->sellableStock() > 0 ? 'ok' : 'critical';
         }
 
@@ -251,7 +287,7 @@ class Product extends Model
      */
     public function suggestedRestock(): int
     {
-        if ($this->sold_by_weight) {
+        if ($this->isLoose()) {
             return 0;
         }
 
@@ -264,8 +300,8 @@ class Product extends Model
      */
     public function sellableStock(): int
     {
-        if ($this->sold_by_weight) {
-            return $this->openBagStock() + $this->bags->sum(fn (Product $bag) => $bag->sellableStock() * (int) $bag->bag_weight_grams);
+        if ($this->isLoose()) {
+            return $this->openBagStock() + $this->bags->sum(fn (Product $bag) => $bag->sellableStock() * $bag->contentsFor($this));
         }
 
         if (! $this->tracks_expiry) {
@@ -280,11 +316,11 @@ class Product extends Model
     }
 
     /**
-     * Grams left in the open bag of a loose product (its "stock" column).
+     * Grams or units left in the open bag or box of a loose product (its "stock" column).
      */
     public function openBagStock(): int
     {
-        return $this->sold_by_weight ? max(0, (int) $this->stock) : 0;
+        return $this->isLoose() ? max(0, (int) $this->stock) : 0;
     }
 
     /**
@@ -322,7 +358,7 @@ class Product extends Model
      */
     public function scopeLowStock(Builder $query): void
     {
-        $query->where('sold_by_weight', false)->where(fn (Builder $query) => $query
+        $query->where('sold_by_weight', false)->where('sold_by_unit', false)->where(fn (Builder $query) => $query
             ->where('stock', '<=', self::CRITICAL_STOCK)
             ->orWhereColumn('stock', '<', 'min_stock'));
     }

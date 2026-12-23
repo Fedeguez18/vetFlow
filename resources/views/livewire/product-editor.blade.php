@@ -125,10 +125,10 @@
                                 <h3 class="mb-3 text-sm font-bold text-slate-900">Precios</h3>
                                 <div class="grid gap-4 sm:grid-cols-4">
                                     @foreach ([
-                                        'cost_price' => [$form->sold_by_weight ? 'Costo por kg (s/IVA)' : 'Precio inicial (costo s/IVA)', '$', null],
+                                        'cost_price' => [$form->sold_by_weight ? 'Costo por kg (s/IVA)' : ($form->sold_by_unit ? 'Costo por unidad (s/IVA)' : 'Precio inicial (costo s/IVA)'), '$', null],
                                         'markup_percent' => ['% Remarque', null, '%'],
                                         'vat_percent' => ['% IVA', null, '%'],
-                                        'price' => [$form->sold_by_weight ? 'Precio final por kg (c/IVA)' : 'Precio final (c/IVA)', '$', null],
+                                        'price' => [$form->sold_by_weight ? 'Precio final por kg (c/IVA)' : ($form->sold_by_unit ? 'Precio final por unidad (c/IVA)' : 'Precio final (c/IVA)'), '$', null],
                                     ] as $field => [$fieldLabel, $prefix, $suffix])
                                         <div wire:key="price-{{ $field }}">
                                             <label for="pf-{{ $field }}" class="{{ $label }}">{{ $fieldLabel }}</label>
@@ -197,7 +197,16 @@
                                     </label>
                                     @error('form.sold_by_weight') <p class="-mt-2 text-xs text-rose-600 sm:col-span-3">{{ $message }}</p> @enderror
 
-                                    @if (! $form->sold_by_weight)
+                                    <label class="flex items-center gap-2 text-sm text-slate-700 sm:col-span-3">
+                                        <input type="checkbox" wire:model.live="form.sold_by_unit" @disabled($editing && $product->stock > 0) class="rounded border-slate-300 text-[#0F2A26] focus:ring-[#0F2A26]/20 disabled:opacity-50">
+                                        Se vende suelto por unidad (precio por unidad, por ejemplo un comprimido; el stock sale de la caja cerrada)
+                                        @if ($editing && $product->stock > 0)
+                                            <span class="text-xs text-slate-400">(no se puede cambiar con stock cargado)</span>
+                                        @endif
+                                    </label>
+                                    @error('form.sold_by_unit') <p class="-mt-2 text-xs text-rose-600 sm:col-span-3">{{ $message }}</p> @enderror
+
+                                    @if (! $form->isLoose())
                                     <label class="flex items-center gap-2 text-sm text-slate-700 sm:col-span-3">
                                         <input type="checkbox" wire:model.live="form.tracks_expiry" @disabled($editing && $product->stock > 0) class="rounded border-slate-300 text-[#0F2A26] focus:ring-[#0F2A26]/20 disabled:opacity-50">
                                         Maneja vencimiento / lotes
@@ -249,7 +258,7 @@
                                                     <span class="text-slate-500">Stock total: <span class="font-bold text-slate-900">{{ $form->lotsTotal() }}</span> unidades</span>
                                                 </div>
                                             </div>
-                                        @elseif (! $form->sold_by_weight)
+                                        @elseif (! $form->isLoose())
                                             <div>
                                                 <label for="pf-initial" class="{{ $label }}">Existencias iniciales</label>
                                                 <input id="pf-initial" type="number" min="0" wire:model="form.initial_stock" class="{{ $input }} text-right">
@@ -258,9 +267,9 @@
                                         @endif
                                     @endif
 
-                                    @if ($form->sold_by_weight)
+                                    @if ($form->isLoose())
                                         <p class="rounded-[10px] bg-slate-50 px-3 py-2 text-sm text-slate-600 sm:col-span-3">
-                                            No lleva stock propio: al venderlo se descuenta de la bolsa cerrada que lo tenga vinculado (en la bolsa, «al abrirla pasa a»). Si no queda bolsa abierta, se abre una sola.
+                                            No lleva stock propio: al venderlo se descuenta de la {{ $form->sold_by_unit ? 'caja' : 'bolsa' }} cerrada que lo tenga vinculado (en la {{ $form->sold_by_unit ? 'caja' : 'bolsa' }}, «al abrirla pasa a»). Si no queda {{ $form->sold_by_unit ? 'caja' : 'bolsa' }} abierta, se abre una sola.
                                         </p>
                                     @else
                                     <div>
@@ -270,9 +279,9 @@
                                     </div>
                                     @endif
 
-                                    @if (! $form->sold_by_weight && $this->bulkProducts->isNotEmpty())
+                                    @if (! $form->isLoose() && $this->bulkProducts->isNotEmpty())
                                         <div class="sm:col-span-2">
-                                            <label for="pf-bulk" class="{{ $label }}">Bolsa cerrada: al abrirla pasa a</label>
+                                            <label for="pf-bulk" class="{{ $label }}">Bolsa o caja cerrada: al abrirla pasa a</label>
                                             <select id="pf-bulk" wire:model.live="form.bulk_product_id" class="{{ $input }}">
                                                 <option value="">No se abre para vender suelto</option>
                                                 @foreach ($this->bulkProducts as $bulk)
@@ -281,7 +290,13 @@
                                             </select>
                                             @error('form.bulk_product_id') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
                                         </div>
-                                        @if ($form->bulk_product_id)
+                                        @if ($this->bulkProducts->firstWhere('id', $form->bulk_product_id)?->sold_by_unit)
+                                            <div wire:key="pf-units-per-box">
+                                                <label for="pf-units-per-box" class="{{ $label }}">Unidades por caja</label>
+                                                <input id="pf-units-per-box" type="number" min="1" step="1" wire:model="form.units_per_box" placeholder="Ej. 20" class="{{ $input }} text-right">
+                                                @error('form.units_per_box') <p class="mt-1 text-xs text-rose-600">{{ $message }}</p> @enderror
+                                            </div>
+                                        @elseif ($form->bulk_product_id)
                                             <div>
                                                 <label for="pf-bag-weight" class="{{ $label }}">Kilos por bolsa</label>
                                                 <input id="pf-bag-weight" type="text" inputmode="decimal" wire:model="form.bag_weight" placeholder="Ej. 15" class="{{ $input }} text-right">
