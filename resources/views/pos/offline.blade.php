@@ -124,7 +124,7 @@
                 <button type="button" x-on:click="alert = null" class="opacity-60 hover:opacity-100">&times;</button>
             </div>
 
-            <div class="flex gap-2 overflow-x-auto pb-1">
+            <div class="flex gap-2 overflow-x-auto pb-1 lg:flex-wrap">
                 <button type="button" x-on:click="categoryId = null" class="inline-flex shrink-0 items-center rounded-full border px-3.5 py-1.5 text-sm font-medium" x-bind:class="categoryId === null ? 'border-[#0F2A26] bg-[#0F2A26] text-white' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'">Todos</button>
                 <template x-for="category in categories" x-bind:key="category.id">
                     <button type="button" x-on:click="categoryId = category.id" x-text="category.name" class="inline-flex shrink-0 items-center rounded-full border px-3.5 py-1.5 text-sm font-medium" x-bind:class="categoryId === category.id ? 'border-[#0F2A26] bg-[#0F2A26] text-white' : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900'"></button>
@@ -154,7 +154,7 @@
             </div>
         </section>
 
-        <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[30%] lg:min-w-[22rem] lg:border-l lg:border-t-0">
+        <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[36%] lg:min-w-[24rem] lg:border-l lg:border-t-0 2xl:w-[33%] 3xl:w-[30%]">
             <div class="space-y-4 p-5 pb-4 short:space-y-3 short:p-4 short:pb-3">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
@@ -202,7 +202,7 @@
                 <template x-for="line in lines" x-bind:key="line.product_id">
                     <div class="flex items-center gap-3 border-b border-slate-100 py-3 last:border-b-0">
                         <div class="min-w-0 flex-1">
-                            <div class="truncate text-sm font-semibold text-slate-900" x-text="line.name"></div>
+                            <div class="line-clamp-2 text-sm font-semibold leading-snug text-slate-900" x-text="line.name"></div>
                             <div class="text-[11px] tabular-nums text-slate-400" x-text="money(line.price) + (line.by_weight ? ' el kg' : ' c/u')"></div>
                         </div>
                         <div x-show="line.by_weight" class="flex shrink-0 items-center gap-1">

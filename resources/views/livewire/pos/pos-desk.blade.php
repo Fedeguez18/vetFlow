@@ -40,7 +40,7 @@
             return document.querySelector('[data-pos-modal]') !== null;
         },
         fit() {
-            this.$el.style.setProperty('--pos-top', (document.querySelector('body > header')?.offsetHeight ?? 0) + 'px');
+            document.documentElement.style.setProperty('--pos-top', (document.querySelector('body > header')?.offsetHeight ?? 0) + 'px');
         },
         printTicket() {
             const frame = document.createElement('iframe');
@@ -84,7 +84,7 @@
     class="-mx-4 -my-6 flex flex-col bg-[#F4F6F5] sm:-mx-6 lg:h-[calc(100dvh_-_var(--pos-top,6.5rem))] lg:flex-row"
 >
     {{-- Catalog --}}
-    <section class="min-w-0 flex-1 space-y-4 p-4 sm:p-6 lg:overflow-y-auto short:space-y-3 short:sm:p-4">
+    <section class="min-w-0 flex-1 space-y-4 p-4 sm:p-6 lg:overflow-y-auto lg:[scrollbar-width:thin] short:space-y-3 short:sm:p-4">
         <div class="flex gap-2">
             <div class="relative flex-1">
                 <input
@@ -133,14 +133,14 @@
         @endif
 
         {{-- Category chips --}}
-        <div class="flex gap-2 overflow-x-auto pb-1">
+        <div class="flex gap-2 overflow-x-auto pb-1 lg:flex-wrap short:gap-1.5">
             @foreach (['' => 'Todos'] + $this->categories->pluck('name', 'id')->all() as $id => $label)
                 <button
                     type="button"
                     wire:key="category-{{ $id ?: 'all' }}"
                     wire:click="$set('categoryId', {{ $id ?: 'null' }})"
                     @class([
-                        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors short:py-1',
+                        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors short:px-3 short:py-1 short:text-[13px]',
                         'border-[#0F2A26] bg-[#0F2A26] text-white' => $categoryId === ($id ?: null),
                         'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900' => $categoryId !== ($id ?: null),
                     ])
@@ -243,7 +243,7 @@
     </section>
 
     {{-- Ticket panel --}}
-    <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[30%] lg:min-w-[22rem] lg:border-l lg:border-t-0">
+    <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[36%] lg:min-w-[24rem] lg:border-l lg:border-t-0 2xl:w-[33%] 3xl:w-[30%]">
         <div class="space-y-3 p-4 pb-3 short:space-y-2 short:px-4 short:py-2.5">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -288,12 +288,12 @@
             <span>Productos @if (count($cart) + count($fees) > 0)<span class="ml-1 rounded-full bg-slate-200 px-1.5 py-px text-[10px] text-slate-600">{{ count($cart) + count($fees) }}</span>@endif</span>
             <span>Total</span>
         </div>
-        <div class="max-h-96 min-h-32 flex-1 overflow-y-auto px-4 lg:max-h-none short:min-h-24">
+        <div class="max-h-96 min-h-32 flex-1 overflow-y-auto px-4 [scrollbar-width:thin] lg:max-h-none short:min-h-24">
             @foreach ($cart as $line)
                 @php($byWeight = $line['by_weight'] ?? false)
                 <div wire:key="cart-{{ $line['product_id'] }}" class="flex items-center gap-2.5 border-b border-slate-100 py-2.5 last:border-b-0 short:py-1.5">
                     <div class="min-w-0 flex-1">
-                        <div class="truncate text-sm font-semibold text-slate-900" title="{{ $line['name'] }}">{{ $line['name'] }}</div>
+                        <div class="line-clamp-2 text-sm font-semibold leading-snug text-slate-900" title="{{ $line['name'] }}">{{ $line['name'] }}</div>
                         <div class="text-[11px] tabular-nums text-slate-400">{{ $money($line['price']) }} {{ $byWeight ? 'el kg' : 'c/u' }}</div>
                     </div>
                     @if ($byWeight)
@@ -357,7 +357,7 @@
             @foreach ($fees as $index => $fee)
                 <div wire:key="fee-{{ $index }}-{{ md5($fee['description'].$fee['price']) }}" class="flex items-center gap-2.5 border-b border-slate-100 py-2.5 last:border-b-0 short:py-1.5">
                     <div class="min-w-0 flex-1">
-                        <div class="truncate text-sm font-semibold text-slate-900" title="{{ $fee['description'] }}">{{ $fee['description'] }}</div>
+                        <div class="line-clamp-2 text-sm font-semibold leading-snug text-slate-900" title="{{ $fee['description'] }}">{{ $fee['description'] }}</div>
                     </div>
                     <button type="button" wire:click="removeFee({{ $index }})" title="Quitar" class="flex size-7 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-400 hover:border-rose-300 hover:text-rose-600">&times;</button>
                     <span class="w-20 shrink-0 text-right text-sm font-bold tabular-nums text-slate-900">{{ $money($fee['price']) }}</span>
