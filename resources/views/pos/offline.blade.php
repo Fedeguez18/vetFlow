@@ -131,7 +131,7 @@
                 </template>
             </div>
 
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
                 <template x-for="product in catalog" x-bind:key="product.id">
                     <button
                         type="button"
@@ -154,7 +154,7 @@
             </div>
         </section>
 
-        <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[36%] lg:min-w-[24rem] lg:border-l lg:border-t-0 2xl:w-[33%] 3xl:w-[30%]">
+        <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[45%] lg:min-w-[24rem] lg:border-l lg:border-t-0 2xl:w-[42%] 3xl:w-[30%]">
             <div class="space-y-4 p-5 pb-4 short:space-y-3 short:p-4 short:pb-3">
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">

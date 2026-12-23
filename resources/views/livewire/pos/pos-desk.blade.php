@@ -151,7 +151,7 @@
         </div>
 
         {{-- Product grid --}}
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             @if ($showFeeTile)
                 <button
                     type="button"
@@ -243,7 +243,7 @@
     </section>
 
     {{-- Ticket panel --}}
-    <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[36%] lg:min-w-[24rem] lg:border-l lg:border-t-0 2xl:w-[33%] 3xl:w-[30%]">
+    <aside class="flex w-full shrink-0 flex-col border-t border-slate-200 bg-white lg:w-[45%] lg:min-w-[24rem] lg:border-l lg:border-t-0 2xl:w-[42%] 3xl:w-[30%]">
         <div class="space-y-3 p-4 pb-3 short:space-y-2 short:px-4 short:py-2.5">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
