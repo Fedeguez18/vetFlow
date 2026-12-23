@@ -71,7 +71,13 @@
                     >
                         <span class="min-w-0">
                             <span class="block truncate font-medium text-slate-800">{{ $item->name }}</span>
-                            <span class="block truncate text-[11px] text-slate-400">{{ collect([$item->business_name, $item->cuit])->filter()->join(' · ') ?: 'Sin datos fiscales' }}</span>
+                            <span class="block truncate text-xs text-slate-500">
+                                @if ($item->business_name)
+                                    <span class="font-semibold text-slate-700">{{ $item->business_name }}</span>{{ $item->cuit ? ' · '.$item->cuit : '' }}
+                                @else
+                                    {{ $item->cuit ?: 'Sin datos fiscales' }}
+                                @endif
+                            </span>
                         </span>
                         @if ($item->balance > 0)
                             <span class="shrink-0 text-xs font-semibold tabular-nums text-rose-600">{{ Pricing::money($item->balance) }}</span>

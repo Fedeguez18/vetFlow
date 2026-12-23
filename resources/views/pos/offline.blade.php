@@ -184,7 +184,9 @@
                                     <button type="button" x-on:click="selectProducer(item.id)" class="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-slate-50">
                                         <span class="min-w-0">
                                             <span class="block truncate font-medium text-slate-800" x-text="item.name"></span>
-                                            <span class="block truncate text-[11px] text-slate-400" x-text="[item.business_name, item.cuit].filter(Boolean).join(' · ') || 'Sin datos fiscales'"></span>
+                                            <span class="block truncate text-xs text-slate-500">
+                                                <span class="font-semibold text-slate-700" x-show="item.business_name" x-text="item.business_name"></span><span x-text="item.business_name ? (item.cuit ? ' · ' + item.cuit : '') : (item.cuit || 'Sin datos fiscales')"></span>
+                                            </span>
                                         </span>
                                         <span x-show="producerBalance(item) > 0" class="shrink-0 text-xs font-semibold tabular-nums text-rose-600" x-text="money(producerBalance(item))"></span>
                                     </button>
