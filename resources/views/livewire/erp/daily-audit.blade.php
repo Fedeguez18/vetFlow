@@ -295,10 +295,26 @@
             </tbody>
             @if ($this->transactions->isNotEmpty())
                 <tfoot class="border-t border-slate-200 bg-slate-50">
+                    @php($totals = $this->transactionsSummary)
                     <tr>
-                        <td colspan="6" class="px-4 py-3 text-right font-medium text-slate-600">Total cobrado</td>
-                        <td class="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-900">{{ $money($this->transactionsSummary['collected']) }}</td>
+                        <td colspan="6" class="px-4 py-3 text-right font-medium text-slate-600">{{ $totals['sales_other'] > 0 ? 'Ventas en Mercado Pago, efectivo y otros medios' : 'Ventas en Mercado Pago y efectivo' }}</td>
+                        <td class="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-slate-900">{{ $money($totals['sales_charged']) }}</td>
                     </tr>
+                    <tr>
+                        <td colspan="6" class="px-4 py-3 text-right font-medium text-slate-600">Deudas de cuentas corrientes</td>
+                        <td class="whitespace-nowrap px-4 py-3 text-right font-bold tabular-nums text-amber-700">{{ $money($totals['remitos_amount']) }}</td>
+                    </tr>
+                    <tr class="border-t border-slate-200">
+                        <td colspan="6" class="px-4 py-3 text-right font-semibold text-slate-900">Total</td>
+                        <td class="whitespace-nowrap px-4 py-3 text-right text-xl font-bold tabular-nums text-slate-900">{{ $money($totals['sales_total']) }}</td>
+                    </tr>
+                    {{-- Apart from the total: these payments settle remitos that already counted as sales. --}}
+                    @if ($totals['payments'] > 0)
+                        <tr>
+                            <td colspan="6" class="px-4 py-3 text-right text-xs text-slate-500">Cobros de cuentas corrientes (no se suman al total de ventas)</td>
+                            <td class="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-slate-500">{{ $money($totals['payments_amount']) }}</td>
+                        </tr>
+                    @endif
                 </tfoot>
             @endif
         </table>

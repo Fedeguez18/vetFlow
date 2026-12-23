@@ -52,6 +52,37 @@ class CashAuditTest extends TestCase
         $this->assertSame(['qr' => 2500.5, 'efectivo' => 1000.0, 'tarjeta' => 499.5, 'transferencia' => 300.0], $summary['by_method']);
     }
 
+    public function test_the_sales_total_adds_what_was_left_on_account_without_counting_its_payments_twice(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(User::factory()->admin()->create());
+        $producer = Producer::factory()->create(['balance' => 9000]);
+
+        Sale::factory()->create(['payment_method' => 'efectivo', 'total' => 1000]);
+        Sale::factory()->create(['payment_method' => 'mercado_pago', 'total' => 2500.50]);
+        Sale::factory()->create(['payment_method' => 'tarjeta', 'total' => 499.50]);
+        Sale::factory()->remito()->for($producer)->create(['total' => 9000]);
+        Payment::factory()->for($producer)->create(['amount' => 300, 'payment_method' => 'efectivo']);
+
+        $component = Livewire::test(DailyAudit::class);
+        $summary = $component->instance()->summary;
+
+        $this->assertSame(
+            [499.5, 4000.0, 9000.0, 13000.0],
+            [$summary['sales_other'], $summary['sales_charged'], $summary['remitos_amount'], $summary['sales_total']],
+        );
+        // The drawer: the cash sale and the cash payment, never the debt.
+        $this->assertSame(1300.0, $summary['cash']);
+
+        $component->assertSeeInOrder([
+            'Transacciones del día',
+            'Ventas en Mercado Pago, efectivo y otros medios', '4.000,00',
+            'Deudas de cuentas corrientes', '9.000,00',
+            'Total', '13.000,00',
+            'Cobros de cuentas corrientes', '300,00',
+        ]);
+    }
+
     public function test_the_pos_charges_through_mercado_pago_and_no_longer_takes_qr_or_cards(): void
     {
         $this->withoutVite();
@@ -173,6 +204,7 @@ class CashAuditTest extends TestCase
 
         $component->call('$set', 'period', 'mes')->assertSee('Transacciones de noviembre de 2026');
         $this->assertSame([3, 700.0], $collected());
+        $component->assertSeeInOrder(['Ventas en Mercado Pago y efectivo', '700,00', 'Deudas de cuentas corrientes', '0,00', 'Total', '700,00']);
         $this->assertSame(100.0, $component->instance()->summary['collected']);
 
         $component->set('period', 'cualquiera');

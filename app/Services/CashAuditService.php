@@ -99,15 +99,19 @@ class CashAuditService
 
     /**
      * Totals of the day: collected money split by cash/bank/method, plus voucher counts.
+     * The "sales_*" ones are what was sold, whether it was charged or left on account: account payments
+     * stay out because they settle remitos that already counted as sales.
      *
      * @param  Collection<int, array{kind: string, method: ?string, amount: float, collected: float}>  $entries
-     * @return array{collected: float, cash: float, bank: float, vouchers: int, tickets: int, remitos: int, remitos_amount: float, payments: int, payments_amount: float, by_method: array<string, float>}
+     * @return array{collected: float, cash: float, bank: float, vouchers: int, tickets: int, remitos: int, remitos_amount: float, payments: int, payments_amount: float, sales_other: float, sales_charged: float, sales_total: float, by_method: array<string, float>}
      */
     public function summary(Collection $entries): array
     {
         $collected = $entries->where('collected', '>', 0);
         $remitos = $entries->where('kind', 'remito');
         $payments = $entries->where('kind', 'cobro');
+        $tickets = $entries->where('kind', 'contado');
+        $salesCharged = $tickets->sum('amount');
 
         return [
             'collected' => round($collected->sum('collected'), 2),
@@ -119,6 +123,10 @@ class CashAuditService
             'remitos_amount' => round($remitos->sum('amount'), 2),
             'payments' => $payments->count(),
             'payments_amount' => round($payments->sum('amount'), 2),
+            // Old card sales and the ones without a method: they are part of sales_charged too.
+            'sales_other' => round($tickets->whereNotIn('method', ['efectivo', ...self::BANK_METHODS])->sum('amount'), 2),
+            'sales_charged' => round($salesCharged, 2),
+            'sales_total' => round($salesCharged + $remitos->sum('amount'), 2),
             'by_method' => $collected->groupBy(fn ($entry) => $entry['method'] ?? 'sin_registrar')
                 ->map(fn ($group) => round($group->sum('collected'), 2))
                 ->sortDesc()
