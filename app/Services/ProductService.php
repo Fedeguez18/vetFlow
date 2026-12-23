@@ -67,6 +67,15 @@ class ProductService
                 }
             }
 
+            if (array_key_exists('sold_by_unit', $attributes) && (bool) $attributes['sold_by_unit'] !== (bool) $product->sold_by_unit) {
+                $stock = (int) Product::query()->whereKey($product->id)->lockForUpdate()->value('stock');
+
+                if ($stock > 0) {
+                    throw new StockException("No se puede cambiar la venta por unidad suelta de {$product->name} con stock cargado: "
+                        .'el stock del suelto sale de las cajas cerradas. Ajustá el stock a 0 y cambiá la opción.');
+                }
+            }
+
             if (array_key_exists('tracks_expiry', $attributes) && (bool) $attributes['tracks_expiry'] !== (bool) $product->tracks_expiry) {
                 $stock = (int) Product::query()->whereKey($product->id)->lockForUpdate()->value('stock');
 
