@@ -24,7 +24,6 @@
             ['label' => 'Proveedores', 'route' => 'erp.suppliers'],
             ['label' => 'Rubros', 'route' => 'erp.categories'],
             ['label' => 'Usuarios', 'route' => 'erp.users'],
-            ['label' => ($pendingLabels = \App\Models\BarcodeLabel::sum('copies')) ? "Etiquetas ({$pendingLabels})" : 'Etiquetas', 'route' => 'erp.labels'],
         ] : [];
     @endphp
 
