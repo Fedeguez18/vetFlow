@@ -5,7 +5,6 @@ namespace App\Livewire;
 use App\Exceptions\StockException;
 use App\Livewire\Concerns\RequiresAdmin;
 use App\Livewire\Forms\ProductForm;
-use App\Models\BarcodeLabel;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Supplier;
@@ -63,12 +62,6 @@ class ProductEditor extends Component
     public ?string $notice = null;
 
     /**
-     * Code invented with "Generar": if it is still the product's barcode on save, it goes to the label sheet.
-     */
-    #[Locked]
-    public ?string $generatedBarcode = null;
-
-    /**
      * SKU proposed when the editor opened to create: it can be overwritten with the product's own code.
      */
     #[Locked]
@@ -83,7 +76,6 @@ class ProductEditor extends Component
         $this->resetAdjustment();
         $this->resetValidation();
         $this->notice = null;
-        $this->generatedBarcode = null;
         $this->tab = 'datos';
         $this->open = true;
     }
@@ -96,7 +88,6 @@ class ProductEditor extends Component
         $this->resetAdjustment();
         $this->resetValidation();
         $this->notice = null;
-        $this->generatedBarcode = null;
         $this->tab = 'datos';
         $this->open = true;
     }
@@ -171,7 +162,7 @@ class ProductEditor extends Component
             return;
         }
 
-        $this->form->barcode = $this->generatedBarcode = Ean13::nextInternal();
+        $this->form->barcode = Ean13::nextInternal();
         $this->resetValidation('form.barcode');
     }
 
@@ -215,16 +206,9 @@ class ProductEditor extends Component
             );
         }
 
-        $labelQueued = $this->generatedBarcode !== null && $product->barcode === $this->generatedBarcode;
-
-        if ($labelQueued) {
-            BarcodeLabel::queue($product, $product->stock);
-            $this->generatedBarcode = null;
-        }
-
         $this->open = false;
         $this->dispatch('product-saved');
-        $this->dispatch('toast', message: ($editing ? 'Se actualizó ' : 'Se creó ').$product->name.'.'.($labelQueued ? ' Su código quedó en la hoja de etiquetas.' : ''));
+        $this->dispatch('toast', message: ($editing ? 'Se actualizó ' : 'Se creó ').$product->name.'.');
     }
 
     /**
