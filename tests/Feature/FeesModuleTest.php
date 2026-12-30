@@ -219,6 +219,63 @@ class FeesModuleTest extends TestCase
         $this->assertSame('10000.00', Sale::sole()->total);
     }
 
+    public function test_the_remito_is_reviewed_with_the_resulting_balance_before_generating_it(): void
+    {
+        $this->producer->update(['balance' => 4000]);
+        $this->actingAs(User::factory()->admin()->create());
+        $this->fees()->addCharge($this->producer->id, $this->visit->id, 'Visita a campo', 10000, CarbonImmutable::today());
+
+        $component = Livewire::test(Fees::class)
+            ->call('reviewRemito', $this->producer->id, today()->toDateString())
+            ->assertSee('Saldo con este remito')
+            ->assertSee('$ 14.000,00');
+
+        $this->assertSame(0, Sale::count());
+
+        $component->call('remit', $this->producer->id, today()->toDateString())
+            ->assertDontSee('Saldo con este remito')
+            ->assertSee('Remito generado')
+            ->call('closeRemito')
+            ->assertDontSee('Remito generado');
+
+        $this->assertSame('10000.00', Sale::sole()->total);
+    }
+
+    public function test_the_account_and_date_stay_to_load_the_next_honorario(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(Fees::class)
+            ->set('producerId', $this->producer->id)
+            ->set('performedOn', '2026-11-16')
+            ->set('feeId', $this->visit->id)
+            ->call('unlinkFee')
+            ->assertSet('description', 'Visita a campo')
+            ->call('addCharge')
+            ->assertHasNoErrors()
+            ->assertDispatched('charge-added')
+            ->assertSet('producerId', $this->producer->id)
+            ->assertSet('performedOn', '2026-11-16')
+            ->assertSet('description', '');
+
+        $this->assertNull(FeeCharge::sole()->fee_id);
+    }
+
+    public function test_pending_honorarios_are_searched_by_account_ignoring_accents(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $other = Producer::factory()->create(['name' => 'El Ombú', 'business_name' => null]);
+        $this->fees()->addCharge($this->producer->id, null, 'Castración 30 terneros', 15000, CarbonImmutable::today());
+        $this->fees()->addCharge($other->id, null, 'Cesárea de urgencia', 90000, CarbonImmutable::today());
+
+        Livewire::test(Fees::class)
+            ->set('search', 'ombu')
+            ->assertSee('Cesárea de urgencia')
+            ->assertDontSee('Castración 30 terneros')
+            ->set('search', 'nadie')
+            ->assertSee('Ninguna cuenta con pendientes coincide');
+    }
+
     public function test_the_catalog_is_edited_from_the_screen(): void
     {
         $this->actingAs(User::factory()->admin()->create());

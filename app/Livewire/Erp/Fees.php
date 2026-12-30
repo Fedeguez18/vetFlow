@@ -16,6 +16,7 @@ use Carbon\CarbonImmutable;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -60,8 +61,16 @@ class Fees extends Component
      */
     public array $creditLimitWarnings = [];
 
+    /**
+     * Remito being reviewed before it is generated, by "producer id|date".
+     */
+    #[Locked]
+    public ?string $reviewingKey = null;
+
     #[Locked]
     public ?int $lastSaleId = null;
+
+    public string $search = '';
 
     #[Locked]
     public ?int $catalogFeeId = null;
@@ -88,6 +97,14 @@ class Fees extends Component
         }
     }
 
+    /**
+     * Turn the honorario being loaded into free text: it stops following the catalog price.
+     */
+    public function unlinkFee(): void
+    {
+        $this->feeId = null;
+    }
+
     public function addCharge(FeeService $fees): void
     {
         $this->description = trim($this->description);
@@ -109,16 +126,17 @@ class Fees extends Component
         }
 
         try {
-            $fees->addCharge($this->producerId, $this->feeId, $this->description, $price, CarbonImmutable::parse($this->performedOn), auth()->id());
+            $charge = $fees->addCharge($this->producerId, $this->feeId, $this->description, $price, CarbonImmutable::parse($this->performedOn), auth()->id());
         } catch (FeeException $e) {
             $this->dispatch('toast', message: $e->getMessage(), type: 'error');
 
             return;
         }
 
-        $this->reset('feeId', 'description', 'price');
+        $this->reset('feeId', 'description', 'price', 'search');
         $this->resetValidation();
         $this->forgetGroups();
+        $this->dispatch('charge-added', id: $charge->id);
         $this->dispatch('toast', message: 'Honorario agregado.');
     }
 
@@ -187,6 +205,21 @@ class Fees extends Component
     }
 
     /**
+     * Show what the remito carries and how the account ends up, before generating it.
+     */
+    public function reviewRemito(int $producerId, string $date): void
+    {
+        $this->lastSaleId = null;
+        $this->reviewingKey = $this->groupKey($producerId, $date);
+    }
+
+    public function closeRemito(): void
+    {
+        $this->reset('reviewingKey', 'lastSaleId', 'creditLimitWarnings');
+        unset($this->lastSale);
+    }
+
+    /**
      * Send the account's pending honorarios of one day in a remito dated that day. Over the credit limit,
      * the first try shows the warning and remitOverLimit() issues it anyway.
      */
@@ -215,6 +248,7 @@ class Fees extends Component
             $sale = $fees->remit($producerId, CarbonImmutable::parse($date), auth()->id(), $overLimit && isset($this->creditLimitWarnings[$key]));
         } catch (CreditLimitException $e) {
             $this->creditLimitWarnings[$key] = $e->getMessage();
+            $this->reviewingKey = $key;
 
             return;
         } catch (Exception $e) {
@@ -229,9 +263,9 @@ class Fees extends Component
             $this->cancelEdit();
         }
 
+        $this->reviewingKey = null;
         $this->lastSaleId = $sale->id;
         $this->forgetGroups();
-        $this->dispatch('toast', message: "Remito {$sale->voucher_number} generado.");
     }
 
     public function saveCatalogFee(FeeService $fees): void
@@ -348,6 +382,36 @@ class Fees extends Component
             ->values();
     }
 
+    /**
+     * Groups whose account matches the search, by name or business name, ignoring case and accents.
+     *
+     * @return SupportCollection<int, array{producer: Producer, total: float, remitos: SupportCollection<int, array{key: string, date: CarbonImmutable, charges: Collection<int, FeeCharge>, total: float}>}>
+     */
+    protected function visibleGroups(): SupportCollection
+    {
+        $term = Str::lower(Str::ascii(trim($this->search)));
+
+        return $term === '' ? $this->groups : $this->groups->filter(
+            fn (array $group) => str_contains(Str::lower(Str::ascii($group['producer']->name.' '.$group['producer']->business_name)), $term)
+        );
+    }
+
+    /**
+     * The remito being reviewed, with its account.
+     *
+     * @return array{producer: Producer, remito: array{key: string, date: CarbonImmutable, charges: Collection<int, FeeCharge>, total: float}}|null
+     */
+    protected function reviewing(): ?array
+    {
+        foreach ($this->reviewingKey ? $this->groups : [] as $group) {
+            if ($remito = $group['remitos']->firstWhere('key', $this->reviewingKey)) {
+                return ['producer' => $group['producer'], 'remito' => $remito];
+            }
+        }
+
+        return null;
+    }
+
     #[Computed]
     public function lastSale(): ?Sale
     {
@@ -356,7 +420,7 @@ class Fees extends Component
 
     public function render()
     {
-        return view('livewire.erp.fees');
+        return view('livewire.erp.fees', ['visibleGroups' => $this->visibleGroups(), 'reviewing' => $this->reviewing()]);
     }
 
     /**
@@ -367,7 +431,7 @@ class Fees extends Component
         return [
             'producerId.required' => 'Elegí el productor / estancia.',
             'producerId.exists' => 'La cuenta no existe o está dada de baja.',
-            'description.required' => 'Describí el trabajo (por ejemplo: «Tacto rectal 120 vacas»).',
+            'description.required' => 'Elegí un trabajo del catálogo o escribilo.',
             'description.max' => 'La descripción no puede superar los :max caracteres.',
             'price.required' => 'Ingresá el precio.',
             'performedOn.required' => 'Elegí la fecha del trabajo.',
