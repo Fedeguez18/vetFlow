@@ -21,6 +21,13 @@
 <div
     x-data="{
         catalog: false,
+        {{-- Same reading of amounts as Pricing::parse(). --}}
+        total(quantity, price) {
+            let amount = String(price).replace(/[ $%]/g, '');
+            if (amount.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(amount)) amount = amount.replace(/\./g, '').replace(',', '.');
+            const total = Number(quantity) * Number(amount);
+            return total > 0 ? '$ ' + total.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '$ 0,00';
+        },
         added(id) {
             if (! window.matchMedia('(min-width: 64rem)').matches) return;
             document.getElementById('fee-work').focus({ preventScroll: true });
@@ -84,7 +91,7 @@
                         free
                         wire:model="description"
                         :options="$activeFees->map(fn ($fee) => ['id' => $fee->id, 'label' => $fee->name, 'meta' => Pricing::money($fee->price)])->values()->all()"
-                        x-on:picked="$wire.set('feeId', $event.detail).then(() => { const price = document.getElementById('fee-price'); price.focus(); price.select(); })"
+                        x-on:picked="$wire.set('feeId', $event.detail).then(() => { document.getElementById('fee-quantity').focus(); })"
                         x-on:input="$event.target.value.trim() === '' && $wire.feeId && $wire.unlinkFee()"
                     >
                         <x-slot:input placeholder="Elegí del catálogo o escribilo"></x-slot:input>
@@ -98,14 +105,25 @@
                     @endif
                 </div>
 
-                <div>
-                    <x-form.label for="fee-price">Precio</x-form.label>
-                    <div class="relative">
-                        <span aria-hidden="true" class="pointer-events-none absolute left-3 top-2.5 text-sm text-slate-500">$</span>
-                        <x-form.input id="fee-price" type="text" inputmode="decimal" wire:model="price" placeholder="0" autocomplete="off" class="{{ $moneyInput }}" />
+                <div class="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
+                    <div>
+                        <x-form.label for="fee-quantity">Cantidad</x-form.label>
+                        <x-form.input id="fee-quantity" type="text" inputmode="numeric" wire:model="quantity" x-on:focus="$el.select()" autocomplete="off" maxlength="5" class="text-right text-sm tabular-nums" />
+                        <x-form.error name="quantity" />
                     </div>
-                    <x-form.error name="price" />
+                    <div>
+                        <x-form.label for="fee-price">Precio unitario</x-form.label>
+                        <div class="relative">
+                            <span aria-hidden="true" class="pointer-events-none absolute left-3 top-2.5 text-sm text-slate-500">$</span>
+                            <x-form.input id="fee-price" type="text" inputmode="decimal" wire:model="price" placeholder="0" autocomplete="off" class="{{ $moneyInput }}" />
+                        </div>
+                        <x-form.error name="price" />
+                    </div>
                 </div>
+
+                <p class="flex items-baseline justify-between text-sm text-slate-500">
+                    Total <strong id="fee-total" class="text-lg tabular-nums text-slate-900" x-text="total($wire.quantity, $wire.price)">$ 0,00</strong>
+                </p>
 
                 <button type="submit" wire:loading.attr="disabled" wire:target="addCharge" class="{{ $primary }} w-full">Agregar trabajo</button>
             </form>
@@ -160,26 +178,32 @@
                                 @foreach ($remito['charges'] as $charge)
                                     @if ($editingChargeId === $charge->id)
                                         <li wire:key="charge-edit-{{ $charge->id }}" class="py-3">
-                                            <form wire:submit="saveCharge" x-on:keydown.escape.stop="$wire.cancelEdit()" class="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-[minmax(0,1fr)_9rem] xl:grid-cols-[minmax(0,1fr)_9rem_10rem]">
-                                                <div class="sm:col-span-2 xl:col-span-1">
+                                            <form wire:submit="saveCharge" x-on:keydown.escape.stop="$wire.cancelEdit()" class="grid gap-3 rounded-xl bg-slate-50 p-3 grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[5.5rem_minmax(0,1fr)_10rem] xl:grid-cols-[minmax(0,1fr)_5.5rem_9rem_10rem]">
+                                                <div class="col-span-2 sm:col-span-3 xl:col-span-1">
                                                     <x-form.label for="edit-description">Trabajo</x-form.label>
                                                     <x-form.input id="edit-description" type="text" wire:model="editDescription" x-init="$nextTick(() => $el.focus())" maxlength="255" class="bg-white text-sm" />
                                                     <x-form.error name="editDescription" />
                                                 </div>
                                                 <div>
-                                                    <x-form.label for="edit-price">Precio</x-form.label>
+                                                    <x-form.label for="edit-quantity">Cantidad</x-form.label>
+                                                    <x-form.input id="edit-quantity" type="text" inputmode="numeric" wire:model="editQuantity" x-on:focus="$el.select()" autocomplete="off" maxlength="5" class="bg-white text-right text-sm tabular-nums" />
+                                                    <x-form.error name="editQuantity" />
+                                                </div>
+                                                <div>
+                                                    <x-form.label for="edit-price">Precio unitario</x-form.label>
                                                     <div class="relative">
                                                         <span aria-hidden="true" class="pointer-events-none absolute left-3 top-2.5 text-sm text-slate-500">$</span>
                                                         <x-form.input id="edit-price" type="text" inputmode="decimal" wire:model="editPrice" autocomplete="off" class="bg-white {{ $moneyInput }}" />
                                                     </div>
                                                     <x-form.error name="editPrice" />
                                                 </div>
-                                                <div>
+                                                <div class="col-span-2 sm:col-span-1">
                                                     <x-form.label for="edit-date">Fecha</x-form.label>
                                                     <x-form.input id="edit-date" type="date" wire:model="editPerformedOn" max="{{ today()->toDateString() }}" class="bg-white text-sm" />
                                                     <x-form.error name="editPerformedOn" />
                                                 </div>
-                                                <div class="flex justify-end gap-2 sm:col-span-2 xl:col-span-3">
+                                                <div class="col-span-2 flex flex-wrap items-center justify-end gap-2 sm:col-span-3 xl:col-span-4">
+                                                    <span class="w-full text-sm text-slate-500 sm:mr-auto sm:w-auto">Total <strong class="ml-1 tabular-nums text-slate-900" x-text="total($wire.editQuantity, $wire.editPrice)"></strong></span>
                                                     <button type="button" wire:click="cancelEdit" class="{{ $secondary }}">Cancelar</button>
                                                     <button type="submit" wire:loading.attr="disabled" wire:target="saveCharge" class="{{ $primary }}">Guardar</button>
                                                 </div>
@@ -192,8 +216,11 @@
                                                 @if ($charge->fee_id === null)
                                                     <span title="No sigue los cambios de precio del catálogo" class="ml-1 whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">Texto libre</span>
                                                 @endif
+                                                @if ($charge->quantity > 1)
+                                                    <span class="block text-xs tabular-nums text-slate-500">{{ $charge->quantity }} × {{ $money($charge->price) }}</span>
+                                                @endif
                                             </span>
-                                            <span class="whitespace-nowrap font-medium tabular-nums text-slate-900">{{ $money($charge->price) }}</span>
+                                            <span class="whitespace-nowrap font-medium tabular-nums text-slate-900">{{ $money($charge->subtotal()) }}</span>
                                             <span x-show="! asking" class="flex">
                                                 <button type="button" wire:click="editCharge({{ $charge->id }})" title="Editar" aria-label="Editar {{ $charge->description }}" class="{{ $icon }} hover:bg-slate-100 hover:text-slate-900">
                                                     <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="size-4"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Z" /></svg>
@@ -249,8 +276,13 @@
                     <ul class="mt-4 max-h-52 space-y-2 overflow-y-auto text-sm">
                         @foreach ($remito['charges'] as $charge)
                             <li wire:key="review-{{ $charge->id }}" class="flex justify-between gap-4">
-                                <span class="min-w-0 break-words text-slate-700">{{ $charge->description }}</span>
-                                <span class="shrink-0 tabular-nums text-slate-900">{{ $money($charge->price) }}</span>
+                                <span class="min-w-0 break-words text-slate-700">
+                                    {{ $charge->description }}
+                                    @if ($charge->quantity > 1)
+                                        <span class="block text-xs tabular-nums text-slate-500">{{ $charge->quantity }} × {{ $money($charge->price) }}</span>
+                                    @endif
+                                </span>
+                                <span class="shrink-0 tabular-nums text-slate-900">{{ $money($charge->subtotal()) }}</span>
                             </li>
                         @endforeach
                     </ul>

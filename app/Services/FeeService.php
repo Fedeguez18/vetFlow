@@ -83,11 +83,12 @@ class FeeService
     }
 
     /**
-     * Load a honorario to an account, from the catalog or typed by hand, with the date of the work.
+     * Load a honorario to an account, from the catalog or typed by hand, with the date of the work and how
+     * many times it was done. The price is the one of each.
      *
      * @throws FeeException
      */
-    public function addCharge(int $producerId, ?int $feeId, string $description, float $price, CarbonImmutable $performedOn, ?int $userId = null): FeeCharge
+    public function addCharge(int $producerId, ?int $feeId, string $description, float $price, CarbonImmutable $performedOn, ?int $userId = null, int $quantity = 1): FeeCharge
     {
         $producer = Producer::query()->findOrFail($producerId);
 
@@ -95,7 +96,7 @@ class FeeService
             throw new FeeException("La cuenta de {$producer->name} está dada de baja.");
         }
 
-        $this->ensureValidCharge($price, $performedOn);
+        $this->ensureValidCharge($price, $performedOn, $quantity);
 
         $fee = $feeId ? Fee::query()->findOrFail($feeId) : null;
 
@@ -103,6 +104,7 @@ class FeeService
             'fee_id' => $fee?->id,
             'catalog_price' => $fee?->price,
             'description' => $description,
+            'quantity' => $quantity,
             'price' => round($price, 2),
             'performed_on' => $performedOn->toDateString(),
             'user_id' => $userId,
@@ -112,11 +114,11 @@ class FeeService
     /**
      * @throws FeeException
      */
-    public function updateCharge(FeeCharge $charge, string $description, float $price, CarbonImmutable $performedOn): FeeCharge
+    public function updateCharge(FeeCharge $charge, string $description, float $price, CarbonImmutable $performedOn, int $quantity = 1): FeeCharge
     {
-        $this->ensureValidCharge($price, $performedOn);
+        $this->ensureValidCharge($price, $performedOn, $quantity);
 
-        $charge->update(['description' => $description, 'price' => round($price, 2), 'performed_on' => $performedOn->toDateString()]);
+        $charge->update(['description' => $description, 'quantity' => $quantity, 'price' => round($price, 2), 'performed_on' => $performedOn->toDateString()]);
 
         return $charge;
     }
@@ -161,6 +163,7 @@ class FeeService
                 'sold_at' => $soldAt,
                 'fees' => $charges->map(fn (FeeCharge $charge) => [
                     'description' => $charge->description,
+                    'quantity' => $charge->quantity,
                     'amount' => (float) $charge->price,
                     'fee_id' => $charge->fee_id,
                     'catalog_price' => $charge->catalog_price,
@@ -213,8 +216,12 @@ class FeeService
     /**
      * @throws FeeException
      */
-    protected function ensureValidCharge(float $price, CarbonImmutable $performedOn): void
+    protected function ensureValidCharge(float $price, CarbonImmutable $performedOn, int $quantity): void
     {
+        if ($quantity < 1) {
+            throw new FeeException('La cantidad del honorario tiene que ser mayor a cero.');
+        }
+
         if (round($price, 2) <= 0) {
             throw new FeeException('El precio del honorario tiene que ser mayor a cero.');
         }

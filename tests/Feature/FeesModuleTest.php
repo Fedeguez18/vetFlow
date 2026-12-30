@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exceptions\FeeException;
+use App\Livewire\Erp\DailyAudit;
 use App\Livewire\Erp\Fees;
 use App\Models\Fee;
 use App\Models\FeeCharge;
@@ -239,6 +240,62 @@ class FeesModuleTest extends TestCase
             ->assertDontSee('Remito generado');
 
         $this->assertSame('10000.00', Sale::sole()->total);
+    }
+
+    public function test_the_quantity_multiplies_the_unit_price_up_to_the_remito(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $palpation = Fee::factory()->create(['name' => 'Tacto rectal', 'price' => 300]);
+
+        $component = Livewire::test(Fees::class)
+            ->set('producerId', $this->producer->id)
+            ->set('feeId', $palpation->id)
+            ->set('quantity', '100')
+            ->call('addCharge')
+            ->assertHasNoErrors()
+            ->assertSet('quantity', '1')
+            ->assertSee('$ 30.000,00')
+            ->call('editCharge', FeeCharge::sole()->id)
+            ->assertSet('editQuantity', '100')
+            ->set('editQuantity', '120')
+            ->call('saveCharge')
+            ->assertHasNoErrors()
+            ->assertSee('120 × $ 300,00')
+            ->assertSee('$ 36.000,00');
+
+        // The new catalog price is the one of each head, pending or already in an unpaid remito.
+        $this->fees()->updateFee($palpation, 'Tacto rectal', 400);
+        $this->assertSame(['400.00', 48000.0], [FeeCharge::sole()->price, FeeCharge::sole()->subtotal()]);
+
+        $component->call('remit', $this->producer->id, today()->toDateString());
+
+        $sale = Sale::sole();
+        $item = $sale->saleItems->sole();
+        $this->assertSame([120, '400.00', '48000.00'], [$item->quantity, $item->unit_price, $item->subtotal]);
+        $this->assertSame(['48000.00', '48000.00'], [$sale->total, $this->producer->fresh()->balance]);
+
+        $line = app(AccountDocumentService::class)->remito($sale)['lines'][0];
+        $this->assertEquals([120, 400, 48000], [$line['quantity'], $line['price'], $line['subtotal']]);
+
+        $this->fees()->updateFee($palpation, 'Tacto rectal', 500);
+        $this->assertSame('60000.00', $sale->fresh()->total);
+        Livewire::test(DailyAudit::class)->assertSee('120 × Tacto rectal');
+    }
+
+    public function test_the_quantity_must_be_a_whole_number_from_one(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        foreach (['', '0', '2,5', '-3'] as $quantity) {
+            Livewire::test(Fees::class)
+                ->set('producerId', $this->producer->id)
+                ->set('feeId', $this->visit->id)
+                ->set('quantity', $quantity)
+                ->call('addCharge')
+                ->assertHasErrors('quantity');
+        }
+
+        $this->assertSame(0, FeeCharge::count());
     }
 
     public function test_the_account_and_date_stay_to_load_the_next_honorario(): void

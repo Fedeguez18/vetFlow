@@ -41,6 +41,11 @@ class Fees extends Component
 
     public string $description = '';
 
+    public string $quantity = '1';
+
+    /**
+     * Price of each unit.
+     */
     public string $price = '';
 
     public string $performedOn = '';
@@ -49,6 +54,8 @@ class Fees extends Component
     public ?int $editingChargeId = null;
 
     public string $editDescription = '';
+
+    public string $editQuantity = '1';
 
     public string $editPrice = '';
 
@@ -113,6 +120,7 @@ class Fees extends Component
             'producerId' => ['required', Rule::exists('producers', 'id')->where('is_active', true)],
             'feeId' => ['nullable', Rule::exists('fees', 'id')],
             'description' => ['required', 'string', 'max:255'],
+            'quantity' => ['required', 'integer', 'min:1', 'max:99999'],
             'price' => ['required'],
             'performedOn' => ['required', 'date', 'before_or_equal:today'],
         ], $this->messages());
@@ -126,14 +134,14 @@ class Fees extends Component
         }
 
         try {
-            $charge = $fees->addCharge($this->producerId, $this->feeId, $this->description, $price, CarbonImmutable::parse($this->performedOn), auth()->id());
+            $charge = $fees->addCharge($this->producerId, $this->feeId, $this->description, $price, CarbonImmutable::parse($this->performedOn), auth()->id(), (int) $this->quantity);
         } catch (FeeException $e) {
             $this->dispatch('toast', message: $e->getMessage(), type: 'error');
 
             return;
         }
 
-        $this->reset('feeId', 'description', 'price', 'search');
+        $this->reset('feeId', 'description', 'quantity', 'price', 'search');
         $this->resetValidation();
         $this->forgetGroups();
         $this->dispatch('charge-added', id: $charge->id);
@@ -147,14 +155,15 @@ class Fees extends Component
         $this->resetValidation();
         $this->editingChargeId = $charge->id;
         $this->editDescription = $charge->description;
+        $this->editQuantity = (string) $charge->quantity;
         $this->editPrice = ProductForm::plain($charge->price);
         $this->editPerformedOn = $charge->performed_on->toDateString();
     }
 
     public function cancelEdit(): void
     {
-        $this->reset('editingChargeId', 'editDescription', 'editPrice', 'editPerformedOn');
-        $this->resetValidation(['editDescription', 'editPrice', 'editPerformedOn']);
+        $this->reset('editingChargeId', 'editDescription', 'editQuantity', 'editPrice', 'editPerformedOn');
+        $this->resetValidation(['editDescription', 'editQuantity', 'editPrice', 'editPerformedOn']);
     }
 
     public function saveCharge(FeeService $fees): void
@@ -164,6 +173,7 @@ class Fees extends Component
 
         $this->validate([
             'editDescription' => ['required', 'string', 'max:255'],
+            'editQuantity' => ['required', 'integer', 'min:1', 'max:99999'],
             'editPrice' => ['required'],
             'editPerformedOn' => ['required', 'date', 'before_or_equal:today'],
         ], $this->messages());
@@ -177,7 +187,7 @@ class Fees extends Component
         }
 
         try {
-            $fees->updateCharge($charge, $this->editDescription, $price, CarbonImmutable::parse($this->editPerformedOn));
+            $fees->updateCharge($charge, $this->editDescription, $price, CarbonImmutable::parse($this->editPerformedOn), (int) $this->editQuantity);
         } catch (FeeException $e) {
             $this->dispatch('toast', message: $e->getMessage(), type: 'error');
 
@@ -433,12 +443,14 @@ class Fees extends Component
             'producerId.exists' => 'La cuenta no existe o está dada de baja.',
             'description.required' => 'Elegí un trabajo del catálogo o escribilo.',
             'description.max' => 'La descripción no puede superar los :max caracteres.',
+            'quantity.*' => 'Poné una cantidad entera, desde 1.',
             'price.required' => 'Ingresá el precio.',
             'performedOn.required' => 'Elegí la fecha del trabajo.',
             'performedOn.date' => 'La fecha no es válida.',
             'performedOn.before_or_equal' => 'La fecha no puede ser posterior a hoy.',
             'editDescription.required' => 'Describí el trabajo.',
             'editDescription.max' => 'La descripción no puede superar los :max caracteres.',
+            'editQuantity.*' => 'Poné una cantidad entera, desde 1.',
             'editPrice.required' => 'Ingresá el precio.',
             'editPerformedOn.required' => 'Elegí la fecha.',
             'editPerformedOn.date' => 'La fecha no es válida.',
@@ -465,6 +477,6 @@ class Fees extends Component
      */
     protected function sum(Collection $charges): float
     {
-        return round($charges->sum(fn (FeeCharge $charge) => (float) $charge->price), 2);
+        return round($charges->sum(fn (FeeCharge $charge) => $charge->subtotal()), 2);
     }
 }
