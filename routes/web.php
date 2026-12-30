@@ -16,6 +16,7 @@ use App\Livewire\Erp\AccountsReceivable;
 use App\Livewire\Erp\BarcodeLabels;
 use App\Livewire\Erp\Categories;
 use App\Livewire\Erp\DailyAudit;
+use App\Livewire\Erp\Fees;
 use App\Livewire\Erp\InventoryCatalog;
 use App\Livewire\Erp\SupplierDetail;
 use App\Livewire\Erp\Suppliers;
@@ -76,6 +77,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/cuentas-corrientes/{producer}/remitos.pdf', [AccountPdfController::class, 'remitosDetail'])->name('accounts.remitos-pdf');
         Route::get('/remitos/{sale}/pdf', [AccountPdfController::class, 'remito'])->name('remitos.pdf');
         Route::get('/pagos/{payment}/recibo.pdf', [AccountPdfController::class, 'receipt'])->name('payments.receipt-pdf');
+        Route::get('/honorarios', Fees::class)->name('fees');
         Route::get('/auditoria', DailyAudit::class)->name('audit');
         Route::get('/auditoria/exportar', CashAuditExportController::class)->name('audit.export');
         Route::get('/rubros', Categories::class)->name('categories');

@@ -36,6 +36,7 @@ class RoleAccessTest extends TestCase
             'exportar auditoría' => ['/erp/auditoria/exportar'],
             'rubros' => ['/erp/rubros'],
             'proveedores' => ['/erp/proveedores'],
+            'honorarios' => ['/erp/honorarios'],
         ];
     }
 

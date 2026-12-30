@@ -27,6 +27,7 @@ class PagesSmokeTest extends TestCase
         $this->get('/erp/auditoria')->assertOk()->assertSee('Total cobrado hoy');
         $this->get('/erp/rubros')->assertOk();
         $this->get('/erp/proveedores')->assertOk();
+        $this->get('/erp/honorarios')->assertOk()->assertSee('Pendientes de remitir');
 
         foreach (Supplier::all() as $supplier) {
             $this->get(route('erp.suppliers.show', $supplier))->assertOk()->assertSee($supplier->business_name);
@@ -47,7 +48,7 @@ class PagesSmokeTest extends TestCase
         $this->seed();
         $this->actingAs(User::where('email', 'admin@demo.test')->first());
 
-        foreach (['/erp/inventario', '/erp/cuentas-corrientes', '/erp/auditoria', '/erp/rubros', '/erp/proveedores', '/erp/usuarios', '/perfil'] as $url) {
+        foreach (['/erp/inventario', '/erp/cuentas-corrientes', '/erp/auditoria', '/erp/rubros', '/erp/proveedores', '/erp/honorarios', '/erp/usuarios', '/perfil'] as $url) {
             $html = $this->get($url)->assertOk()->getContent();
 
             $this->assertDoesNotMatchRegularExpression('/<!--\[if BLOCK\]><!\[endif\]-->\s*(?:wire:|aria-|x-|data-|class=|@|:)/', $html, "{$url} has an @if inside an HTML tag.");

@@ -28,11 +28,13 @@ class CheckoutService
      *
      * Quantities are units, or grams for products sold by weight (their price is per kg).
      * "fees" are honorarios lines: the work described at the mostrador and its price, without product nor stock.
+     * From the honorarios module they also bring the catalog honorario they come from (fee_id, catalog_price)
+     * and the date of the work (performed_on), and the remito takes the date chosen there ("sold_at").
      * A weight line may bring the "amount" the cashier typed ($1000 of loose food): it becomes the subtotal when
      * it matches the grams, so the ticket says exactly what the customer asked for.
      *
      * @param  array<int, array{product_id: int, quantity: int, amount?: float|int|string|null}>  $cartItems
-     * @param  array{type: string, producer_id?: int|null, payment_method?: string|null, voucher_number?: string|null, pos_terminal?: PosTerminal|null, user_id?: int|null, cash_session_id?: int|null, allow_over_limit?: bool, fees?: list<array{description: string, amount: float|int|string}>}  $checkoutData
+     * @param  array{type: string, producer_id?: int|null, payment_method?: string|null, voucher_number?: string|null, pos_terminal?: PosTerminal|null, user_id?: int|null, cash_session_id?: int|null, allow_over_limit?: bool, sold_at?: \DateTimeInterface|null, fees?: list<array{description: string, amount: float|int|string, fee_id?: int|null, catalog_price?: float|int|string|null, performed_on?: string|null}>}  $checkoutData
      *
      * @throws CreditLimitException
      * @throws Exception
@@ -116,7 +118,7 @@ class CheckoutService
 
             $paid = $type === 'contado' ? $total : $this->creditToApply($producer, $total);
 
-            $sale = Sale::create([
+            $sale = new Sale([
                 'voucher_number' => $checkoutData['voucher_number'] ?? (isset($checkoutData['pos_terminal'])
                     ? $this->vouchers->take($checkoutData['pos_terminal'], $type)
                     : $this->reserveVoucherNumber($type)),
@@ -134,6 +136,12 @@ class CheckoutService
                 },
             ]);
 
+            if (isset($checkoutData['sold_at'])) {
+                $sale->created_at = $checkoutData['sold_at'];
+                $sale->updated_at = $checkoutData['sold_at'];
+            }
+
+            $sale->save();
             $sale->saleItems()->createMany($items);
 
             foreach ($products as $productId => $product) {
@@ -231,8 +239,8 @@ class CheckoutService
     /**
      * Validate the honorarios lines and turn them into sale items without product.
      *
-     * @param  list<array{description?: mixed, amount?: mixed}>  $fees
-     * @return list<array{product_id: null, description: string, quantity: int, sold_by_weight: bool, unit_price: float, subtotal: float}>
+     * @param  list<array{description?: mixed, amount?: mixed, fee_id?: int|null, catalog_price?: mixed, performed_on?: string|null}>  $fees
+     * @return list<array{product_id: null, description: string, fee_id: int|null, catalog_price: float|null, performed_on: string|null, quantity: int, sold_by_weight: bool, unit_price: float, subtotal: float}>
      *
      * @throws Exception
      */
@@ -253,6 +261,9 @@ class CheckoutService
             return [
                 'product_id' => null,
                 'description' => $description,
+                'fee_id' => $fee['fee_id'] ?? null,
+                'catalog_price' => isset($fee['catalog_price']) ? round((float) $fee['catalog_price'], 2) : null,
+                'performed_on' => $fee['performed_on'] ?? null,
                 'quantity' => 1,
                 'sold_by_weight' => false,
                 'unit_price' => $amount,
