@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exceptions\FeeException;
+use App\Livewire\Erp\DailyAudit;
 use App\Livewire\Erp\Fees;
 use App\Models\Fee;
 use App\Models\FeeCharge;
@@ -217,6 +218,119 @@ class FeesModuleTest extends TestCase
             ->call('remitOverLimit', $this->producer->id, today()->toDateString());
 
         $this->assertSame('10000.00', Sale::sole()->total);
+    }
+
+    public function test_the_remito_is_reviewed_with_the_resulting_balance_before_generating_it(): void
+    {
+        $this->producer->update(['balance' => 4000]);
+        $this->actingAs(User::factory()->admin()->create());
+        $this->fees()->addCharge($this->producer->id, $this->visit->id, 'Visita a campo', 10000, CarbonImmutable::today());
+
+        $component = Livewire::test(Fees::class)
+            ->call('reviewRemito', $this->producer->id, today()->toDateString())
+            ->assertSee('Saldo con este remito')
+            ->assertSee('$ 14.000,00');
+
+        $this->assertSame(0, Sale::count());
+
+        $component->call('remit', $this->producer->id, today()->toDateString())
+            ->assertDontSee('Saldo con este remito')
+            ->assertSee('Remito generado')
+            ->call('closeRemito')
+            ->assertDontSee('Remito generado');
+
+        $this->assertSame('10000.00', Sale::sole()->total);
+    }
+
+    public function test_the_quantity_multiplies_the_unit_price_up_to_the_remito(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $palpation = Fee::factory()->create(['name' => 'Tacto rectal', 'price' => 300]);
+
+        $component = Livewire::test(Fees::class)
+            ->set('producerId', $this->producer->id)
+            ->set('feeId', $palpation->id)
+            ->set('quantity', '100')
+            ->call('addCharge')
+            ->assertHasNoErrors()
+            ->assertSet('quantity', '1')
+            ->assertSee('$ 30.000,00')
+            ->call('editCharge', FeeCharge::sole()->id)
+            ->assertSet('editQuantity', '100')
+            ->set('editQuantity', '120')
+            ->call('saveCharge')
+            ->assertHasNoErrors()
+            ->assertSee('120 × $ 300,00')
+            ->assertSee('$ 36.000,00');
+
+        // The new catalog price is the one of each head, pending or already in an unpaid remito.
+        $this->fees()->updateFee($palpation, 'Tacto rectal', 400);
+        $this->assertSame(['400.00', 48000.0], [FeeCharge::sole()->price, FeeCharge::sole()->subtotal()]);
+
+        $component->call('remit', $this->producer->id, today()->toDateString());
+
+        $sale = Sale::sole();
+        $item = $sale->saleItems->sole();
+        $this->assertSame([120, '400.00', '48000.00'], [$item->quantity, $item->unit_price, $item->subtotal]);
+        $this->assertSame(['48000.00', '48000.00'], [$sale->total, $this->producer->fresh()->balance]);
+
+        $line = app(AccountDocumentService::class)->remito($sale)['lines'][0];
+        $this->assertEquals([120, 400, 48000], [$line['quantity'], $line['price'], $line['subtotal']]);
+
+        $this->fees()->updateFee($palpation, 'Tacto rectal', 500);
+        $this->assertSame('60000.00', $sale->fresh()->total);
+        Livewire::test(DailyAudit::class)->assertSee('120 × Tacto rectal');
+    }
+
+    public function test_the_quantity_must_be_a_whole_number_from_one(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        foreach (['', '0', '2,5', '-3'] as $quantity) {
+            Livewire::test(Fees::class)
+                ->set('producerId', $this->producer->id)
+                ->set('feeId', $this->visit->id)
+                ->set('quantity', $quantity)
+                ->call('addCharge')
+                ->assertHasErrors('quantity');
+        }
+
+        $this->assertSame(0, FeeCharge::count());
+    }
+
+    public function test_the_account_and_date_stay_to_load_the_next_honorario(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(Fees::class)
+            ->set('producerId', $this->producer->id)
+            ->set('performedOn', '2026-11-16')
+            ->set('feeId', $this->visit->id)
+            ->call('unlinkFee')
+            ->assertSet('description', 'Visita a campo')
+            ->call('addCharge')
+            ->assertHasNoErrors()
+            ->assertDispatched('charge-added')
+            ->assertSet('producerId', $this->producer->id)
+            ->assertSet('performedOn', '2026-11-16')
+            ->assertSet('description', '');
+
+        $this->assertNull(FeeCharge::sole()->fee_id);
+    }
+
+    public function test_pending_honorarios_are_searched_by_account_ignoring_accents(): void
+    {
+        $this->actingAs(User::factory()->admin()->create());
+        $other = Producer::factory()->create(['name' => 'El Ombú', 'business_name' => null]);
+        $this->fees()->addCharge($this->producer->id, null, 'Castración 30 terneros', 15000, CarbonImmutable::today());
+        $this->fees()->addCharge($other->id, null, 'Cesárea de urgencia', 90000, CarbonImmutable::today());
+
+        Livewire::test(Fees::class)
+            ->set('search', 'ombu')
+            ->assertSee('Cesárea de urgencia')
+            ->assertDontSee('Castración 30 terneros')
+            ->set('search', 'nadie')
+            ->assertSee('Ninguna cuenta con pendientes coincide');
     }
 
     public function test_the_catalog_is_edited_from_the_screen(): void

@@ -13,11 +13,20 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * date can still be changed; once remitted it becomes a sale item and the charge is deleted. One from the
  * catalog keeps the catalog price it was based on, so it follows later catalog price changes.
  */
-#[Fillable(['producer_id', 'fee_id', 'description', 'price', 'catalog_price', 'performed_on', 'user_id'])]
+#[Fillable(['producer_id', 'fee_id', 'description', 'quantity', 'price', 'catalog_price', 'performed_on', 'user_id'])]
 class FeeCharge extends Model
 {
     /** @use HasFactory<FeeChargeFactory> */
     use HasFactory;
+
+    /**
+     * The model's default values for attributes.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'quantity' => 1,
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -27,10 +36,19 @@ class FeeCharge extends Model
     protected function casts(): array
     {
         return [
+            'quantity' => 'integer',
             'price' => 'decimal:2',
             'catalog_price' => 'decimal:2',
             'performed_on' => 'date',
         ];
+    }
+
+    /**
+     * Amount of the line: the quantity at the price of each one.
+     */
+    public function subtotal(): float
+    {
+        return round($this->quantity * (float) $this->price, 2);
     }
 
     /**

@@ -237,9 +237,10 @@ class CheckoutService
     }
 
     /**
-     * Validate the honorarios lines and turn them into sale items without product.
+     * Validate the honorarios lines and turn them into sale items without product. The amount is the price
+     * of each unit; without a quantity the line is one.
      *
-     * @param  list<array{description?: mixed, amount?: mixed, fee_id?: int|null, catalog_price?: mixed, performed_on?: string|null}>  $fees
+     * @param  list<array{description?: mixed, amount?: mixed, quantity?: int, fee_id?: int|null, catalog_price?: mixed, performed_on?: string|null}>  $fees
      * @return list<array{product_id: null, description: string, fee_id: int|null, catalog_price: float|null, performed_on: string|null, quantity: int, sold_by_weight: bool, unit_price: float, subtotal: float}>
      *
      * @throws Exception
@@ -249,6 +250,7 @@ class CheckoutService
         return array_map(function (array $fee) {
             $description = trim((string) ($fee['description'] ?? ''));
             $amount = round((float) ($fee['amount'] ?? 0), 2);
+            $quantity = (int) ($fee['quantity'] ?? 1);
 
             if ($description === '' || mb_strlen($description) > 255) {
                 throw new Exception('Los honorarios necesitan una descripción (hasta 255 caracteres).');
@@ -258,16 +260,20 @@ class CheckoutService
                 throw new Exception("El importe de los honorarios «{$description}» tiene que ser mayor a cero.");
             }
 
+            if ($quantity < 1) {
+                throw new Exception("La cantidad de los honorarios «{$description}» tiene que ser mayor a cero.");
+            }
+
             return [
                 'product_id' => null,
                 'description' => $description,
                 'fee_id' => $fee['fee_id'] ?? null,
                 'catalog_price' => isset($fee['catalog_price']) ? round((float) $fee['catalog_price'], 2) : null,
                 'performed_on' => $fee['performed_on'] ?? null,
-                'quantity' => 1,
+                'quantity' => $quantity,
                 'sold_by_weight' => false,
                 'unit_price' => $amount,
-                'subtotal' => $amount,
+                'subtotal' => round($quantity * $amount, 2),
             ];
         }, array_values($fees));
     }
